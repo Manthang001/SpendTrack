@@ -33,11 +33,38 @@ struct HomeView: View {
 
     private var owedToMe: Double { openShares.reduce(0) { $0 + $1.amount } }
 
+    private var addMenu: some View {
+        Menu {
+            Button { newMethod = .cash } label: { Label("Cash payment", systemImage: "banknote") }
+            Button { newMethod = .upi } label: { Label("UPI payment (manual)", systemImage: "qrcode") }
+            Button { newMethod = .card } label: { Label("Card payment", systemImage: "creditcard") }
+            Divider()
+            Button { showNewIncome = true } label: { Label("Money received", systemImage: "arrow.down.circle") }
+        } label: {
+            Image(systemName: "plus.app")
+                .font(.system(size: 26, weight: .regular))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+    }
+
     var body: some View {
         NavigationStack {
             List {
                 // Totals
                 Section {
+                    // Instagram-style header: bold name on the left, + on the right, no bar behind it.
+                    HStack {
+                        Text("SpendTrack")
+                            .font(.system(size: 30, weight: .bold, design: .rounded))
+                        Spacer()
+                        addMenu
+                    }
+                    .listRowInsets(EdgeInsets(top: 4, leading: 2, bottom: 12, trailing: 2))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+
                     HStack(spacing: 10) {
                         StatCard(title: "Today", value: today)
                         StatCard(title: "This week", value: total(.week))
@@ -132,20 +159,7 @@ struct HomeView: View {
                     }
                 }
             }
-            .navigationTitle("SpendTrack")
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Menu {
-                        Button { newMethod = .cash } label: { Label("Cash payment", systemImage: "banknote") }
-                        Button { newMethod = .upi } label: { Label("UPI payment (manual)", systemImage: "qrcode") }
-                        Button { newMethod = .card } label: { Label("Card payment", systemImage: "creditcard") }
-                        Divider()
-                        Button { showNewIncome = true } label: { Label("Money received", systemImage: "arrow.down.circle") }
-                    } label: {
-                        Image(systemName: "plus.circle.fill").font(.title2)
-                    }
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $editing) { e in
                 ExpenseEditor(expense: e)
             }

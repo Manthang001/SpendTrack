@@ -21,33 +21,9 @@ enum Theme {
                  Color(hex: "#962FBF"), Color(hex: "#4F5BD5")],
         startPoint: .bottomLeading, endPoint: .topTrailing)
 
-    /// Black, opaque navigation and tab bars like Instagram's, blue switches.
+    /// Only small UIKit tweaks: blue switches and grey segmented controls.
+    /// Navigation and tab bars are left to iOS so they look right on every iOS version.
     static func applyUIKitAppearance() {
-        let nav = UINavigationBarAppearance()
-        nav.configureWithOpaqueBackground()
-        nav.backgroundColor = .black
-        nav.shadowColor = UIColor(white: 0.21, alpha: 1)
-        nav.titleTextAttributes = [.foregroundColor: UIColor.white]
-        nav.largeTitleTextAttributes = [.foregroundColor: UIColor.white]
-        UINavigationBar.appearance().standardAppearance = nav
-        UINavigationBar.appearance().scrollEdgeAppearance = nav
-        UINavigationBar.appearance().compactAppearance = nav
-
-        let tab = UITabBarAppearance()
-        tab.configureWithOpaqueBackground()
-        tab.backgroundColor = .black
-        tab.shadowColor = UIColor(white: 0.21, alpha: 1)
-        let grey = UIColor(white: 0.55, alpha: 1)
-        for layout in [tab.stackedLayoutAppearance, tab.inlineLayoutAppearance, tab.compactInlineLayoutAppearance] {
-            layout.normal.iconColor = grey
-            layout.normal.titleTextAttributes = [.foregroundColor: grey]
-            layout.selected.iconColor = .white
-            layout.selected.titleTextAttributes = [.foregroundColor: UIColor.white]
-            layout.normal.badgeBackgroundColor = UIColor(red: 0.93, green: 0.29, blue: 0.34, alpha: 1)
-        }
-        UITabBar.appearance().standardAppearance = tab
-        UITabBar.appearance().scrollEdgeAppearance = tab
-
         UISwitch.appearance().onTintColor = UIColor(red: 0, green: 0.584, blue: 0.965, alpha: 1)
         UISegmentedControl.appearance().selectedSegmentTintColor = UIColor(white: 0.32, alpha: 1)
     }
