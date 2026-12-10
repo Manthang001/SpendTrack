@@ -57,6 +57,8 @@ final class Router {
     var tab: AppTab = .home
     var categorizeTarget: ExpenseRef?
     var showAddExpense = false
+    /// Payment method the add form opens with (set by the Shortcuts / Action button actions).
+    var addMethod: PaymentMethod = .upi
 
     func categorize(_ uid: UUID) {
         tab = .home

@@ -53,15 +53,32 @@ struct LogUPIPaymentQuietlyIntent: AppIntent {
     }
 }
 
-/// Opens the app on the "add expense" form (defaults to cash).
+/// Opens the app on the add-payment form with UPI selected.
+/// (Kept the old type name so an Action button already set to it keeps working.)
 struct AddCashExpenseIntent: AppIntent {
-    static let title: LocalizedStringResource = "Add Cash Expense"
-    static let description = IntentDescription("Opens SpendTrack to add a cash payment.")
+    static let title: LocalizedStringResource = "Add Payment"
+    static let description = IntentDescription("Opens SpendTrack to log a payment, with UPI selected.")
     static let openAppWhenRun: Bool = true
 
     @MainActor
     func perform() async throws -> some IntentResult {
         Router.shared.tab = .home
+        Router.shared.addMethod = .upi
+        Router.shared.showAddExpense = true
+        return .result()
+    }
+}
+
+/// Opens the app on the add-payment form with Cash selected.
+struct AddCashPaymentIntent: AppIntent {
+    static let title: LocalizedStringResource = "Add Cash Payment"
+    static let description = IntentDescription("Opens SpendTrack to log a cash payment.")
+    static let openAppWhenRun: Bool = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        Router.shared.tab = .home
+        Router.shared.addMethod = .cash
         Router.shared.showAddExpense = true
         return .result()
     }
@@ -70,9 +87,14 @@ struct AddCashExpenseIntent: AppIntent {
 struct SpendTrackShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: AddCashExpenseIntent(),
+                    phrases: ["Add payment in \(.applicationName)",
+                              "Log payment in \(.applicationName)"],
+                    shortTitle: "Add Payment",
+                    systemImageName: "qrcode")
+        AppShortcut(intent: AddCashPaymentIntent(),
                     phrases: ["Add cash expense in \(.applicationName)",
                               "Log cash in \(.applicationName)"],
-                    shortTitle: "Add Cash Expense",
+                    shortTitle: "Add Cash Payment",
                     systemImageName: "banknote")
     }
 }

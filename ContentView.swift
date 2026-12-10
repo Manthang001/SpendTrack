@@ -29,7 +29,7 @@ struct ContentView: View {
             CategorizeSheet(uid: ref.id)
         }
         .sheet(isPresented: $router.showAddExpense) {
-            ExpenseEditor(expense: nil, defaultMethod: .cash)
+            ExpenseEditor(expense: nil, defaultMethod: router.addMethod)
         }
     }
 }
