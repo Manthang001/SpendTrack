@@ -8,20 +8,30 @@ struct HomeView: View {
     @Query(sort: \SpendCategory.sortOrder) private var categories: [SpendCategory]
     @Query(filter: #Predicate<Trip> { $0.isActive }) private var activeTrips: [Trip]
 
+    @Query(filter: #Predicate<SplitShare> { !$0.isSettled }) private var openShares: [SplitShare]
+
     @State private var editing: Expense?
     @State private var newMethod: PaymentMethod?
     @State private var showNewTrip = false
+    @State private var showNewIncome = false
 
     private var pending: [Expense] { expenses.filter(\.isPending) }
 
     private func total(_ period: Period) -> Double {
         guard let iv = period.interval(offset: 0) else { return 0 }
-        return expenses.filter { iv.contains($0.date) }.reduce(0) { $0 + $1.amount }
+        return expenses.filter { iv.contains($0.date) }.reduce(0) { $0 + $1.spend }
     }
 
     private var today: Double {
-        expenses.filter { Calendar.current.isDateInToday($0.date) }.reduce(0) { $0 + $1.amount }
+        expenses.filter { Calendar.current.isDateInToday($0.date) }.reduce(0) { $0 + $1.spend }
     }
+
+    private var receivedThisMonth: Double {
+        guard let iv = Period.month.interval(offset: 0) else { return 0 }
+        return expenses.filter { iv.contains($0.date) }.reduce(0) { $0 + $1.income }
+    }
+
+    private var owedToMe: Double { openShares.reduce(0) { $0 + $1.amount } }
 
     var body: some View {
         NavigationStack {
@@ -35,6 +45,36 @@ struct HomeView: View {
                     }
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
+                }
+
+                // Money in and splits
+                Section {
+                    HStack {
+                        Label("Received this month", systemImage: "arrow.down.circle")
+                            .foregroundStyle(Theme.moneyIn)
+                        Spacer()
+                        Text(receivedThisMonth.inr).monospacedDigit()
+                    }
+                    HStack {
+                        Label("Net this month", systemImage: "plusminus.circle")
+                        Spacer()
+                        let net = receivedThisMonth - total(.month)
+                        Text((net >= 0 ? "+" : "−") + abs(net).inr)
+                            .monospacedDigit()
+                            .foregroundStyle(net >= 0 ? Theme.moneyIn : Theme.warning)
+                    }
+                    NavigationLink {
+                        SplitsView()
+                    } label: {
+                        HStack {
+                            Label("Friends owe you", systemImage: "person.2")
+                            Spacer()
+                            Text(owedToMe.inr).monospacedDigit()
+                                .foregroundStyle(owedToMe > 0 ? Color.white : Theme.secondaryText)
+                        }
+                    }
+                } footer: {
+                    Text("Spending totals count only your share of split payments.")
                 }
 
                 // Trip
@@ -65,7 +105,7 @@ struct HomeView: View {
 
                 // Needs category
                 if !pending.isEmpty {
-                    Section("Needs a category (\(pending.count))") {
+                    Section("Needs your input (\(pending.count))") {
                         ForEach(pending) { e in
                             Button {
                                 router.categorize(e.uid)
@@ -99,6 +139,8 @@ struct HomeView: View {
                         Button { newMethod = .cash } label: { Label("Cash payment", systemImage: "banknote") }
                         Button { newMethod = .upi } label: { Label("UPI payment (manual)", systemImage: "qrcode") }
                         Button { newMethod = .card } label: { Label("Card payment", systemImage: "creditcard") }
+                        Divider()
+                        Button { showNewIncome = true } label: { Label("Money received", systemImage: "arrow.down.circle") }
                     } label: {
                         Image(systemName: "plus.circle.fill").font(.title2)
                     }
@@ -112,6 +154,9 @@ struct HomeView: View {
             }
             .sheet(isPresented: $showNewTrip) {
                 TripEditor(trip: nil)
+            }
+            .sheet(isPresented: $showNewIncome) {
+                ExpenseEditor(expense: nil, defaultMethod: .upi, defaultKind: .income)
             }
         }
     }
@@ -131,7 +176,8 @@ struct StatCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+        .background(Color(hex: "#1C1C1C"), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.stroke, lineWidth: 0.5))
     }
 }
 
@@ -141,7 +187,7 @@ struct ActiveTripBanner: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Image(systemName: "airplane").foregroundStyle(.teal)
+                Image(systemName: "airplane")
                 Text(trip.name).font(.headline)
                 Spacer()
                 Text(trip.total.inr).font(.headline.monospacedDigit())
@@ -150,7 +196,7 @@ struct ActiveTripBanner: View {
                 .font(.caption).foregroundStyle(.secondary)
             if let budget = trip.budget, budget > 0 {
                 ProgressView(value: min(trip.total, budget), total: budget)
-                    .tint(trip.total > budget ? .red : .teal)
+                    .tint(trip.total > budget ? Theme.warning : Theme.pop)
                 Text("\(trip.total.inr) of \(budget.inr) budget")
                     .font(.caption2).foregroundStyle(.secondary)
             }

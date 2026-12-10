@@ -94,12 +94,11 @@ struct CategoryIcon: View {
     var size: CGFloat = 36
 
     var body: some View {
-        let color = category?.color ?? .gray
         Image(systemName: category?.icon ?? "questionmark")
-            .font(.system(size: size * 0.45, weight: .semibold))
-            .foregroundStyle(color)
+            .font(.system(size: size * 0.42, weight: .regular))
+            .foregroundStyle(category == nil ? Theme.secondaryText : Color.white)
             .frame(width: size, height: size)
-            .background(color.opacity(0.15), in: RoundedRectangle(cornerRadius: size * 0.3))
+            .background(Theme.tile, in: Circle())
     }
 }
 
@@ -108,33 +107,50 @@ struct ExpenseRow: View {
     let categories: [SpendCategory]
 
     private var categoryLabel: String {
-        guard let name = expense.categoryName else { return "Needs category" }
+        guard let name = expense.categoryName else {
+            return expense.isIncome ? "Received · needs a label" : "Needs category"
+        }
         if let parent = categories.named(name)?.parentName { return "\(parent) · \(name)" }
         return name
     }
 
     var body: some View {
-        let cat = categories.first { $0.name == expense.categoryName }
+        let cat = categories.named(expense.categoryName)
         HStack(spacing: 12) {
-            CategoryIcon(category: cat)
+            if expense.isSettlement {
+                Image(systemName: "arrow.uturn.left")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Theme.moneyIn)
+                    .frame(width: 36, height: 36)
+                    .background(Theme.tile, in: Circle())
+            } else {
+                CategoryIcon(category: cat)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(expense.displayPayee).font(.body).lineLimit(1)
                 HStack(spacing: 4) {
                     Image(systemName: expense.method.icon)
                     Text(categoryLabel)
-                        .foregroundStyle(expense.isPending ? Color.orange : Color.secondary)
+                        .foregroundStyle(expense.isPending ? Theme.pop : Theme.secondaryText)
                     if let trip = expense.trip {
                         Text("· \(trip.name)").lineLimit(1)
                     }
                 }
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.secondaryText)
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
-                Text(expense.amount.inr).font(.body.monospacedDigit().weight(.semibold))
-                Text(expense.date.formatted(.dateTime.hour().minute()))
-                    .font(.caption).foregroundStyle(.secondary)
+                Text(expense.isIncome ? "+\(expense.amount.inr)" : expense.amount.inr)
+                    .font(.body.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(expense.isIncome ? Theme.moneyIn : Color.white)
+                if !expense.splits.isEmpty {
+                    Text("yours \(expense.myShare.inr)")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text(expense.date.formatted(.dateTime.hour().minute()))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
     }
@@ -142,6 +158,11 @@ struct ExpenseRow: View {
 
 extension Array where Element == SpendCategory {
     var broad: [SpendCategory] { filter(\.isBroad) }
+    /// Categories for money spent.
+    var spending: [SpendCategory] { filter { !$0.isIncome } }
+    /// Categories for money received.
+    var incomeOnly: [SpendCategory] { filter(\.isIncome) }
+    func forKind(_ kind: TxKind) -> [SpendCategory] { kind == .income ? incomeOnly : spending }
     func children(of parent: String) -> [SpendCategory] { filter { $0.parentName == parent } }
     func named(_ name: String?) -> SpendCategory? { first { $0.name == name } }
 
@@ -172,7 +193,10 @@ struct CategoryGrid: View {
                         selection = cat.name
                     } label: {
                         VStack(spacing: 6) {
-                            CategoryIcon(category: cat, size: 40)
+                            Image(systemName: cat.icon)
+                                .font(.system(size: 20))
+                                .foregroundStyle(.white)
+                                .frame(height: 30)
                             Text(cat.name)
                                 .font(.caption2)
                                 .multilineTextAlignment(.center)
@@ -181,16 +205,16 @@ struct CategoryGrid: View {
                         }
                         .frame(maxWidth: .infinity, minHeight: 78)
                         .padding(6)
-                        .background(selected ? cat.color.opacity(0.18) : Color(.secondarySystemBackground),
+                        .background(selected ? Theme.tileSelected : Theme.tile,
                                     in: RoundedRectangle(cornerRadius: 12))
                         .overlay(RoundedRectangle(cornerRadius: 12)
-                            .stroke(selected ? cat.color : .clear, lineWidth: 2))
+                            .stroke(selected ? Color.white : .clear, lineWidth: 1.5))
                     }
                     .buttonStyle(.plain)
                 }
             }
 
-            if let broad = selectedBroad, let parent = categories.named(broad) {
+            if let broad = selectedBroad, categories.named(broad) != nil {
                 let subs = categories.children(of: broad)
                 if !subs.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
@@ -205,8 +229,8 @@ struct CategoryGrid: View {
                                         Label(sub.name, systemImage: sub.icon)
                                             .font(.caption)
                                             .padding(.horizontal, 10).padding(.vertical, 7)
-                                            .background(on ? parent.color : parent.color.opacity(0.12), in: Capsule())
-                                            .foregroundStyle(on ? Color.white : Color.primary)
+                                            .background(on ? Color.white : Theme.tile, in: Capsule())
+                                            .foregroundStyle(on ? Color.black : Color.white)
                                     }
                                     .buttonStyle(.plain)
                                 }

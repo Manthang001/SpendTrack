@@ -15,10 +15,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 struct SpendTrackApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
+    init() {
+        Theme.applyUIKitAppearance()
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .environment(Router.shared)
+                .preferredColorScheme(.dark)   // always the black theme
+                .tint(.white)
         }
         .modelContainer(DataStore.container)
     }

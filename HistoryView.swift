@@ -11,6 +11,7 @@ struct HistoryView: View {
     @State private var search = ""
     @State private var categoryFilter: String?
     @State private var methodFilter: PaymentMethod?
+    @State private var kindFilter: TxKind?
     @State private var editing: Expense?
 
     private var filtered: [Expense] {
@@ -20,8 +21,10 @@ struct HistoryView: View {
             if let iv, !iv.contains(e.date) { return false }
             if let c = categoryFilter, categories.broadName(for: e.categoryName) != c { return false }
             if let m = methodFilter, e.method != m { return false }
+            if let k = kindFilter, e.kind != k { return false }
             if !q.isEmpty {
-                let hay = "\(e.payee) \(e.payeeVPA ?? "") \(e.note) \(e.categoryName ?? "") \(e.trip?.name ?? "")".lowercased()
+                let people = e.splits.map(\.personName).joined(separator: " ")
+                let hay = "\(e.payee) \(e.payeeVPA ?? "") \(e.note) \(e.categoryName ?? "") \(e.trip?.name ?? "") \(people)".lowercased()
                 if !hay.contains(q) { return false }
             }
             return true
@@ -46,10 +49,18 @@ struct HistoryView: View {
                 Section {
                     PeriodNavigator(period: $period, offset: $offset)
                     HStack {
-                        Text("Total").foregroundStyle(.secondary)
+                        Text("Spent").foregroundStyle(.secondary)
                         Spacer()
-                        Text(filtered.reduce(0) { $0 + $1.amount }.inr)
+                        Text(filtered.reduce(0) { $0 + $1.spend }.inr)
                             .font(.title3.bold().monospacedDigit())
+                    }
+                    let received = filtered.reduce(0) { $0 + $1.income }
+                    if received > 0 {
+                        HStack {
+                            Text("Received").foregroundStyle(.secondary)
+                            Spacer()
+                            Text("+" + received.inr).monospacedDigit().foregroundStyle(Theme.moneyIn)
+                        }
                     }
                 }
 
@@ -60,8 +71,7 @@ struct HistoryView: View {
                                 .buttonStyle(.plain)
                                 .swipeActions {
                                     Button("Delete", role: .destructive) {
-                                        context.delete(e)
-                                        try? context.save()
+                                        ExpenseService.delete(e, context: context)
                                     }
                                 }
                         }
@@ -69,7 +79,7 @@ struct HistoryView: View {
                         HStack {
                             Text(group.day.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)))
                             Spacer()
-                            Text(group.items.reduce(0) { $0 + $1.amount }.inr)
+                            Text(group.items.reduce(0) { $0 + $1.spend }.inr)
                         }
                     }
                 }
@@ -86,12 +96,16 @@ struct HistoryView: View {
                         Text("All categories").tag(String?.none)
                         ForEach(categories.broad) { Text($0.name).tag(Optional($0.name)) }
                     }
+                    Picker("Type", selection: $kindFilter) {
+                        Text("Spent & received").tag(TxKind?.none)
+                        ForEach(TxKind.allCases) { Text($0.rawValue).tag(Optional($0)) }
+                    }
                     Picker("Method", selection: $methodFilter) {
                         Text("All methods").tag(PaymentMethod?.none)
                         ForEach(PaymentMethod.allCases) { Text($0.rawValue).tag(Optional($0)) }
                     }
                 } label: {
-                    Image(systemName: (categoryFilter != nil || methodFilter != nil)
+                    Image(systemName: (categoryFilter != nil || methodFilter != nil || kindFilter != nil)
                           ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                 }
             }

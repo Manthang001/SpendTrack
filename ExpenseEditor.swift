@@ -11,6 +11,7 @@ struct ExpenseEditor: View {
     let expense: Expense?
     var defaultMethod: PaymentMethod = .cash
     var defaultTrip: Trip? = nil
+    var defaultKind: TxKind = .expense
 
     @State private var amount: Double?
     @State private var payee = ""
@@ -21,20 +22,29 @@ struct ExpenseEditor: View {
     @State private var note = ""
     @State private var loaded = false
     @State private var tripTouched = false
+    @State private var kind: TxKind = .expense
+    @State private var shares: [DraftShare] = []
+    @State private var knownPeople: [String] = []
     @FocusState private var amountFocused: Bool
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
+                    Picker("Type", selection: Binding(get: { kind }, set: { kind = $0; category = nil })) {
+                        ForEach(TxKind.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .disabled(expense?.isSettlement == true)
                     HStack {
-                        Text("₹").font(.title.bold()).foregroundStyle(.secondary)
+                        Text(kind == .income ? "+₹" : "₹").font(.title.bold())
+                            .foregroundStyle(kind == .income ? Theme.moneyIn : Theme.secondaryText)
                         TextField("0", value: $amount, format: .number)
                             .keyboardType(.decimalPad)
                             .font(.system(size: 34, weight: .bold, design: .rounded))
                             .focused($amountFocused)
                     }
-                    Picker("Paid with", selection: $method) {
+                    Picker(kind == .income ? "Received via" : "Paid with", selection: $method) {
                         ForEach(PaymentMethod.allCases) { m in
                             Label(m.rawValue, systemImage: m.icon).tag(m)
                         }
@@ -42,43 +52,57 @@ struct ExpenseEditor: View {
                     .pickerStyle(.segmented)
                 }
 
-                Section("Paid to") {
-                    TextField("Shop / person", text: $payee)
+                Section(kind == .income ? "Received from" : "Paid to") {
+                    TextField(kind == .income ? "Person / source" : "Shop / person", text: $payee)
                         .textInputAutocapitalization(.words)
                 }
 
-                Section("Category") {
-                    CategoryGrid(categories: categories, selection: $category)
-                        .padding(.vertical, 4)
+                if expense?.isSettlement == true {
+                    Section {
+                        Label("This is a friend paying back a split. Open it from Home or the notification to change which split it settles.",
+                              systemImage: "arrow.uturn.left")
+                            .font(.callout)
+                    }
+                } else {
+                    Section("Category") {
+                        CategoryGrid(categories: categories.forKind(kind), selection: $category)
+                            .padding(.vertical, 4)
+                    }
+                }
+
+                if kind == .expense {
+                    SplitEditorSection(total: amount ?? 0, shares: $shares, knownPeople: knownPeople)
                 }
 
                 Section {
                     DatePicker("When", selection: $date)
                         .onChange(of: date) { autoTrip() }
-                    TripPicker(trips: trips, selection: Binding(
-                        get: { trip },
-                        set: { trip = $0; tripTouched = true }))
+                    if kind == .expense {
+                        TripPicker(trips: trips, selection: Binding(
+                            get: { trip },
+                            set: { trip = $0; tripTouched = true }))
+                    }
                     TextField("Note (optional)", text: $note)
                 }
 
                 if let expense {
                     Section {
                         Button("Delete payment", role: .destructive) {
-                            context.delete(expense)
-                            try? context.save()
+                            ExpenseService.delete(expense, context: context)
                             dismiss()
                         }
                     }
                 }
             }
-            .navigationTitle(expense == nil ? "New \(method.rawValue) Payment" : "Edit Payment")
+            .navigationTitle(expense == nil ? (kind == .income ? "Money Received" : "New \(method.rawValue) Payment")
+                                            : (kind == .income ? "Edit Money Received" : "Edit Payment"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
                         .bold()
-                        .disabled((amount ?? 0) <= 0 || category == nil)
+                        .disabled((amount ?? 0) <= 0 || (category == nil && expense?.isSettlement != true))
                 }
             }
             .onAppear(perform: load)
@@ -96,18 +120,22 @@ struct ExpenseEditor: View {
             date = e.date
             trip = e.trip
             note = e.note
+            kind = e.kind
+            shares = DraftShare.from(e)
             tripTouched = true
         } else {
+            kind = defaultKind
             method = defaultMethod
-            trip = defaultTrip ?? ExpenseService.trip(for: date, context: context)
+            trip = defaultKind == .income ? nil : (defaultTrip ?? ExpenseService.trip(for: date, context: context))
             if defaultTrip != nil { tripTouched = true }
             amountFocused = true
         }
+        knownPeople = ExpenseService.knownPeople(context: context)
     }
 
     /// If you back-date a cash payment, put it in whichever trip covered that day.
     private func autoTrip() {
-        guard !tripTouched else { return }
+        guard !tripTouched, kind == .expense else { return }
         trip = ExpenseService.trip(for: date, context: context)
     }
 
@@ -120,11 +148,18 @@ struct ExpenseEditor: View {
         }()
         e.amount = amount
         e.payee = payee.trimmingCharacters(in: .whitespaces)
-        e.categoryName = category
+        if !e.isSettlement { e.categoryName = category }
         e.method = method
         e.date = date
-        e.trip = trip
         e.note = note
+        e.kind = kind
+        if kind == .expense {
+            e.trip = trip
+            SplitSync.apply(shares, to: e, context: context)
+        } else {
+            e.trip = nil
+            for share in Array(e.splits) { context.delete(share) }
+        }
         try? context.save()
         dismiss()
     }

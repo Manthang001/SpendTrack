@@ -7,7 +7,7 @@ import UserNotifications
 @MainActor
 enum DataStore {
     static let container: ModelContainer = {
-        let schema = Schema([Expense.self, Trip.self, SpendCategory.self, BankAccount.self, PayeeRule.self])
+        let schema = Schema([Expense.self, Trip.self, SpendCategory.self, BankAccount.self, PayeeRule.self, SplitShare.self])
         do {
             let container = try ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema)])
             seedIfNeeded(container.mainContext)
@@ -18,7 +18,8 @@ enum DataStore {
     }()
 
     private static func seedIfNeeded(_ context: ModelContext) {
-        let count = (try? context.fetchCount(FetchDescriptor<SpendCategory>())) ?? 0
+        seedIncomeCategoriesIfNeeded(context)
+        let count = (try? context.fetchCount(FetchDescriptor<SpendCategory>(predicate: #Predicate { !$0.isIncome }))) ?? 0
         guard count == 0 else { return }
         var order = 0
         for group in SpendCategory.defaults {
@@ -28,6 +29,16 @@ enum DataStore {
                 context.insert(SpendCategory(name: sub.0, icon: sub.1, colorHex: group.2, sortOrder: order, parentName: group.0))
                 order += 1
             }
+        }
+        try? context.save()
+    }
+
+    /// Adds income categories (also for people who installed an earlier version without them).
+    private static func seedIncomeCategoriesIfNeeded(_ context: ModelContext) {
+        let count = (try? context.fetchCount(FetchDescriptor<SpendCategory>(predicate: #Predicate { $0.isIncome }))) ?? 0
+        guard count == 0 else { return }
+        for (i, c) in SpendCategory.incomeDefaults.enumerated() {
+            context.insert(SpendCategory(name: c.0, icon: c.1, colorHex: c.2, sortOrder: 1000 + i, isIncome: true))
         }
         try? context.save()
     }
@@ -64,13 +75,14 @@ enum LogResult {
 @MainActor
 enum ExpenseService {
 
-    /// Turns a bank SMS into a pending UPI expense (or detects it's a duplicate / not a debit).
+    /// Turns a bank SMS into a pending UPI payment or money-received entry
+    /// (or detects it's a duplicate / not a transaction).
     static func logUPI(message: String, context: ModelContext) -> LogResult {
         let accounts = (try? context.fetch(FetchDescriptor<BankAccount>())) ?? []
         let ownIDs = accounts.flatMap(\.upiIDs)
 
         guard let parsed = SMSParser.parse(message, ownUPIIDs: ownIDs) else {
-            return .ignored("Not a debit message")
+            return .ignored("Not a payment message")
         }
 
         if let dup = findDuplicate(parsed, context: context) {
@@ -92,10 +104,12 @@ enum ExpenseService {
             upiRef: parsed.reference,
             accountLast4: account?.last4 ?? parsed.accountLast4,
             rawMessage: message,
-            trip: trip(for: .now, context: context)
+            // Trips only collect spending, not money received.
+            trip: parsed.isDebit ? trip(for: .now, context: context) : nil,
+            kind: parsed.isDebit ? .expense : .income
         )
 
-        // If you've paid this person before, pre-fill the name (category still asked unless you chose to remember it).
+        // If you've dealt with this person before, pre-fill their name.
         if let rule = rule(for: expense, context: context) {
             if !rule.payeeName.isEmpty { expense.payee = rule.payeeName }
         }
@@ -117,7 +131,8 @@ enum ExpenseService {
         let amount = p.amount
         let d = FetchDescriptor<Expense>(predicate: #Predicate { $0.createdAt >= since && $0.amount == amount })
         let recent = (try? context.fetch(d)) ?? []
-        return recent.first { $0.method == .upi }
+        let kind: TxKind = p.isDebit ? .expense : .income
+        return recent.first { $0.method == .upi && $0.kind == kind }
     }
 
     /// The trip a payment made at `date` belongs to: the active trip, or any trip whose dates cover it.
@@ -135,10 +150,13 @@ enum ExpenseService {
         return try? context.fetch(d).first
     }
 
+    /// Rules are kept separately for money out and money in, so a friend you pay for food
+    /// and who also pays you back doesn't get the wrong category suggested.
     static func ruleKey(for expense: Expense) -> String? {
-        if let vpa = expense.payeeVPA, !vpa.isEmpty { return vpa.lowercased() }
+        let prefix = expense.isIncome ? "in:" : ""
+        if let vpa = expense.payeeVPA, !vpa.isEmpty { return prefix + vpa.lowercased() }
         let name = expense.payee.trimmingCharacters(in: .whitespaces).lowercased()
-        return name.isEmpty ? nil : name
+        return name.isEmpty ? nil : prefix + name
     }
 
     static func rule(for expense: Expense, context: ModelContext) -> PayeeRule? {
@@ -159,6 +177,78 @@ enum ExpenseService {
         }
     }
 
+    // MARK: Splits
+
+    /// Marks shares as paid back by a received payment, and makes that payment a repayment (not income).
+    static func settle(_ shares: [SplitShare], with credit: Expense, context: ModelContext) {
+        for share in shares {
+            share.isSettled = true
+            share.settledAt = credit.date
+            share.settlement = credit
+        }
+        credit.isSettlement = true
+        credit.categoryName = SpendCategory.repaymentName
+        try? context.save()
+    }
+
+    /// Marks shares as settled without a linked transaction (e.g. paid back in cash).
+    static func settleManually(_ shares: [SplitShare], context: ModelContext) {
+        for share in shares {
+            share.isSettled = true
+            share.settledAt = .now
+        }
+        try? context.save()
+    }
+
+    /// Deletes a transaction. If it was a friend paying you back, those splits become unpaid again.
+    static func delete(_ expense: Expense, context: ModelContext) {
+        for share in Array(expense.settledShares) {
+            share.isSettled = false
+            share.settledAt = nil
+            share.settlement = nil
+        }
+        context.delete(expense)
+        try? context.save()
+    }
+
+    static func unsettle(_ share: SplitShare, context: ModelContext) {
+        if let credit = share.settlement, credit.settledShares.count <= 1 {
+            // That credit no longer pays anything back: put it back in the "needs category" list.
+            credit.isSettlement = false
+            credit.categoryName = nil
+        }
+        share.isSettled = false
+        share.settledAt = nil
+        share.settlement = nil
+        try? context.save()
+    }
+
+    /// Unsettled shares, best matches for this credit first (same amount, then same person).
+    static func openShares(matching credit: Expense, context: ModelContext) -> [SplitShare] {
+        let all = (try? context.fetch(FetchDescriptor<SplitShare>(predicate: #Predicate { !$0.isSettled }))) ?? []
+        let payer = credit.payee.lowercased()
+        func score(_ s: SplitShare) -> Int {
+            var points = 0
+            if abs(s.amount - credit.amount) < 0.5 { points += 2 }
+            let name = s.personName.lowercased()
+            if !payer.isEmpty && !name.isEmpty && (payer.contains(name) || name.contains(payer)) { points += 3 }
+            return points
+        }
+        return all.sorted { (score($0), $0.expense?.date ?? .distantPast) > (score($1), $1.expense?.date ?? .distantPast) }
+    }
+
+    /// Everyone you've split with before, most recent first (for quick picking).
+    static func knownPeople(context: ModelContext) -> [String] {
+        let all = (try? context.fetch(FetchDescriptor<SplitShare>())) ?? []
+        var seen = Set<String>()
+        var names: [String] = []
+        for s in all.sorted(by: { ($0.expense?.date ?? .distantPast) > ($1.expense?.date ?? .distantPast) }) {
+            let key = s.personName.lowercased()
+            if !key.isEmpty && !seen.contains(key) { seen.insert(key); names.append(s.personName) }
+        }
+        return names
+    }
+
     static func setActive(_ trip: Trip, context: ModelContext) {
         let all = (try? context.fetch(FetchDescriptor<Trip>())) ?? []
         for t in all where t !== trip { t.isActive = false }
@@ -176,9 +266,16 @@ enum ExpenseService {
     static func csv(_ expenses: [Expense], categories: [SpendCategory]) -> String {
         func esc(_ s: String) -> String { "\"\(s.replacingOccurrences(of: "\"", with: "\"\""))\"" }
         let f = ISO8601DateFormatter()
-        var out = "Date,Amount,Payee,UPI ID,Category,Sub-category,Method,Trip,Note,UPI Ref\n"
+        var out = "Date,Type,Amount,Your Share,Split With,Payee or Payer,UPI ID,Category,Sub-category,Method,Trip,Note,UPI Ref\n"
         for e in expenses.sorted(by: { $0.date < $1.date }) {
-            out += [f.string(from: e.date), String(format: "%.2f", e.amount), esc(e.payee), esc(e.payeeVPA ?? ""),
+            let splitWith = e.splits.map { share -> String in
+                let amt = String(format: "%.2f", share.amount)
+                return share.isSettled ? "\(share.personName) \(amt) (paid)" : "\(share.personName) \(amt)"
+            }.joined(separator: "; ")
+            let type = e.isIncome ? (e.isSettlement ? "Repayment" : "Received") : "Spent"
+            out += [f.string(from: e.date), type, String(format: "%.2f", e.amount),
+                    e.isIncome ? "" : String(format: "%.2f", e.myShare), esc(splitWith),
+                    esc(e.payee), esc(e.payeeVPA ?? ""),
                     esc(categories.broadName(for: e.categoryName)),
                     esc(categories.named(e.categoryName)?.parentName != nil ? (e.categoryName ?? "") : ""), e.methodRaw, esc(e.trip?.name ?? ""),
                     esc(e.note), e.upiRef ?? ""].joined(separator: ",") + "\n"
@@ -199,8 +296,13 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
 
     func notifyPending(_ expense: Expense) {
         let content = UNMutableNotificationContent()
-        content.title = "\(expense.amount.inr) paid to \(expense.displayPayee)"
-        content.body = "Tap to choose a category."
+        if expense.isIncome {
+            content.title = "\(expense.amount.inr) received from \(expense.displayPayee)"
+            content.body = "Tap to say what it was, or mark it as a friend paying you back."
+        } else {
+            content.title = "\(expense.amount.inr) paid to \(expense.displayPayee)"
+            content.body = "Tap to choose a category or split it."
+        }
         content.sound = .default
         content.userInfo = ["uid": expense.uid.uuidString]
         let req = UNNotificationRequest(identifier: expense.uid.uuidString, content: content, trigger: nil)

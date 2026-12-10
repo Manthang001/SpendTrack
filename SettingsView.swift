@@ -154,7 +154,8 @@ struct AccountEditor: View {
 
 private struct NewCategoryTarget: Identifiable {
     let parent: String?
-    var id: String { parent ?? "__broad__" }
+    var isIncome = false
+    var id: String { isIncome ? "__income__" : (parent ?? "__broad__") }
 }
 
 struct CategoriesView: View {
@@ -164,7 +165,7 @@ struct CategoriesView: View {
 
     var body: some View {
         List {
-            ForEach(categories.broad) { parent in
+            ForEach(categories.spending.broad) { parent in
                 Section {
                     ForEach(categories.children(of: parent.name)) { sub in
                         HStack(spacing: 12) {
@@ -193,13 +194,33 @@ struct CategoriesView: View {
                     }
                 }
             }
+
+            Section {
+                ForEach(categories.incomeOnly) { cat in
+                    HStack(spacing: 12) {
+                        CategoryIcon(category: cat, size: 26)
+                        Text(cat.name)
+                    }
+                    .swipeActions {
+                        Button("Delete", role: .destructive) { delete(cat) }
+                    }
+                }
+                Button {
+                    addUnder = NewCategoryTarget(parent: nil, isIncome: true)
+                } label: {
+                    Label("Add income category", systemImage: "plus").font(.subheadline)
+                }
+            } header: {
+                Text("Money received").font(.headline).foregroundStyle(.primary).textCase(nil)
+            }
         }
         .navigationTitle("Categories")
         .toolbar {
             Button { addUnder = NewCategoryTarget(parent: nil) } label: { Label("New broad category", systemImage: "plus") }
         }
         .sheet(item: $addUnder) { target in
-            NewCategoryView(parentName: target.parent, nextOrder: (categories.map(\.sortOrder).max() ?? 0) + 1)
+            NewCategoryView(parentName: target.parent, isIncome: target.isIncome,
+                            nextOrder: (categories.map(\.sortOrder).max() ?? 0) + 1)
         }
     }
 
@@ -216,6 +237,7 @@ struct NewCategoryView: View {
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \SpendCategory.sortOrder) private var categories: [SpendCategory]
     let parentName: String?
+    var isIncome = false
     let nextOrder: Int
 
     @State private var name = ""
@@ -258,7 +280,7 @@ struct NewCategoryView: View {
                     }
                 }
             }
-            .navigationTitle(parentName.map { "New in \($0)" } ?? "New Category")
+            .navigationTitle(parentName.map { "New in \($0)" } ?? (isIncome ? "New Income Category" : "New Category"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -268,7 +290,8 @@ struct NewCategoryView: View {
                                                      icon: icon,
                                                      colorHex: parentColor ?? colorHex,
                                                      sortOrder: nextOrder,
-                                                     parentName: parentName))
+                                                     parentName: parentName,
+                                                     isIncome: isIncome))
                         try? context.save()
                         dismiss()
                     }
@@ -324,17 +347,18 @@ struct SMSTesterView: View {
             }
             Section("What SpendTrack reads") {
                 if let p = parsed {
+                    LabeledContent("Type", value: p.isDebit ? "Money spent" : "Money received")
                     LabeledContent("Amount", value: p.amount.inr)
-                    LabeledContent("Payee", value: p.payeeName ?? "—")
-                    LabeledContent("Payee UPI ID", value: p.payeeVPA ?? "—")
+                    LabeledContent(p.isDebit ? "Paid to" : "Received from", value: p.payeeName ?? "—")
+                    LabeledContent("Their UPI ID", value: p.payeeVPA ?? "—")
                     LabeledContent("Account", value: p.accountLast4.map { "••\($0)" } ?? "—")
                     LabeledContent("UPI Ref", value: p.reference ?? "—")
                 } else {
-                    Text("Not recognised as a debit – this SMS would be ignored.").foregroundStyle(.secondary)
+                    Text("Not recognised as a payment – this SMS would be ignored.").foregroundStyle(.secondary)
                 }
             }
             Section {
-                Text("Note which word your bank uses (\"debited\", \"Sent Rs\", \"paid\"…). That's the word to use in the Shortcuts automation.")
+                Text("Note which word your bank uses (\"debited\", \"Sent Rs\" for payments; \"credited\", \"Received\" for money in). Those are the words to use in the Shortcuts automations.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
@@ -358,6 +382,7 @@ struct AutomationGuideView: View {
                 step(4, "Tap **New Blank Automation** → **Add Action** → search **SpendTrack** → pick **Log UPI Payment**.")
                 step(5, "Tap the **Message text** field in the action and choose the **Shortcut Input** variable (the SMS). Tap **Done**.")
                 step(6, "Repeat for other wordings your banks use (e.g. **Sent Rs**). Duplicates are detected automatically by UPI ref number.")
+                step(7, "For **money received**, make one more automation with the same steps and the word **credited** (HDFC also uses **Received**). SpendTrack then asks whether it's income or a friend paying you back.")
             }
             Section {
                 Text("Prefer not to be pulled out of GPay/PhonePe? Use **Log UPI Payment (Notify)** instead: it saves quietly and sends a notification you tap to categorise. Anything uncategorised also waits on the Home tab.")
@@ -372,7 +397,7 @@ struct AutomationGuideView: View {
     private func step(_ n: Int, _ text: LocalizedStringKey) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Text("\(n)").font(.headline).frame(width: 26, height: 26)
-                .background(Color.accentColor.opacity(0.15), in: Circle())
+                .background(Theme.tile, in: Circle())
             Text(text)
         }
         .padding(.vertical, 2)

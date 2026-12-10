@@ -8,11 +8,20 @@ struct CategoryTotal: Identifiable {
     var id: String { name }
 
     /// broad = true groups sub-categories under Food, Shopping…; false keeps Restaurants, Groceries… separate.
+    /// Spending by category (your share only).
     static func make(from expenses: [Expense], categories: [SpendCategory], broad: Bool = true) -> [CategoryTotal] {
-        Dictionary(grouping: expenses) { e in
+        Dictionary(grouping: expenses.filter { !$0.isIncome }) { e in
             broad ? categories.broadName(for: e.categoryName) : (e.categoryName ?? "Uncategorised")
         }
-            .map { CategoryTotal(name: $0.key, amount: $0.value.reduce(0) { $0 + $1.amount }) }
+            .map { CategoryTotal(name: $0.key, amount: $0.value.reduce(0) { $0 + $1.spend }) }
+            .filter { $0.amount > 0 }
+            .sorted { $0.amount > $1.amount }
+    }
+
+    /// Income by category (split repayments left out).
+    static func makeIncome(from transactions: [Expense]) -> [CategoryTotal] {
+        Dictionary(grouping: transactions.filter { $0.income > 0 }) { $0.categoryName ?? "Uncategorised" }
+            .map { CategoryTotal(name: $0.key, amount: $0.value.reduce(0) { $0 + $1.income }) }
             .sorted { $0.amount > $1.amount }
     }
 }
@@ -38,6 +47,9 @@ struct CategoryTotalRow: View {
     var body: some View {
         HStack {
             CategoryIcon(category: categories.first { $0.name == item.name }, size: 28)
+            Circle()
+                .fill(categories.first { $0.name == item.name }?.color ?? .gray)
+                .frame(width: 7, height: 7)
             Text(item.name)
             Spacer()
             VStack(alignment: .trailing) {
@@ -68,7 +80,9 @@ struct InsightsView: View {
         }
     }
 
-    private var total: Double { filtered.reduce(0) { $0 + $1.amount } }
+    private var spending: [Expense] { filtered.filter { !$0.isIncome } }
+    private var total: Double { filtered.reduce(0) { $0 + $1.spend } }
+    private var received: Double { filtered.reduce(0) { $0 + $1.income } }
 
     /// Daily bars for week/month, monthly bars for year/all.
     private var bucketUnit: Calendar.Component { (period == .week || period == .month) ? .day : .month }
@@ -79,23 +93,23 @@ struct InsightsView: View {
 
     private var buckets: [Bucket] {
         let cal = Calendar.current
-        let grouped = Dictionary(grouping: filtered) { e -> Date in
+        let grouped = Dictionary(grouping: spending) { e -> Date in
             bucketUnit == .day ? cal.startOfDay(for: e.date)
                                : cal.dateInterval(of: .month, for: e.date)?.start ?? e.date
         }
-        return grouped.map { Bucket(date: $0.key, amount: $0.value.reduce(0) { $0 + $1.amount }) }.sorted { $0.date < $1.date }
+        return grouped.map { Bucket(date: $0.key, amount: $0.value.reduce(0) { $0 + $1.spend }) }.sorted { $0.date < $1.date }
     }
 
     private var topPayees: [PayeeTotal] {
-        let all = Dictionary(grouping: filtered) { $0.displayPayee }
-            .map { PayeeTotal(name: $0.key, amount: $0.value.reduce(0) { $0 + $1.amount }, count: $0.value.count) }
+        let all = Dictionary(grouping: spending) { $0.displayPayee }
+            .map { PayeeTotal(name: $0.key, amount: $0.value.reduce(0) { $0 + $1.spend }, count: $0.value.count) }
             .sorted { $0.amount > $1.amount }
         return Array(all.prefix(5))
     }
 
     private var methodSplit: [MethodTotal] {
         PaymentMethod.allCases
-            .map { m in MethodTotal(method: m, amount: filtered.filter { $0.method == m }.reduce(0) { $0 + $1.amount }) }
+            .map { m in MethodTotal(method: m, amount: spending.filter { $0.method == m }.reduce(0) { $0 + $1.spend }) }
             .filter { $0.amount > 0 }
     }
 
@@ -111,19 +125,44 @@ struct InsightsView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Total spent").font(.caption).foregroundStyle(.secondary)
                         Text(total.inr).font(.system(size: 34, weight: .bold, design: .rounded))
-                        Text("\(filtered.count) payments").font(.caption).foregroundStyle(.secondary)
+                        Text("\(spending.count) payments · your share of splits only").font(.caption).foregroundStyle(.secondary)
                     }
                     if !buckets.isEmpty {
                         Chart(buckets) { b in
                             BarMark(x: .value("Date", b.date, unit: bucketUnit), y: .value("Spent", b.amount))
-                                .foregroundStyle(.teal.gradient)
+                                .foregroundStyle(Theme.gradient)
+                                .cornerRadius(3)
                         }
                         .frame(height: 160)
                     }
                 }
 
-                if !filtered.isEmpty {
-                    let totals = CategoryTotal.make(from: filtered, categories: categories, broad: broadView)
+                if received > 0 {
+                    let incomeTotals = CategoryTotal.makeIncome(from: filtered)
+                    Section("Money in vs out") {
+                        HStack {
+                            Label("Received", systemImage: "arrow.down.circle").foregroundStyle(Theme.moneyIn)
+                            Spacer()
+                            Text(received.inr).monospacedDigit()
+                        }
+                        HStack {
+                            Label("Spent", systemImage: "arrow.up.circle")
+                            Spacer()
+                            Text(total.inr).monospacedDigit()
+                        }
+                        HStack {
+                            Text("Net").bold()
+                            Spacer()
+                            Text((received >= total ? "+" : "−") + abs(received - total).inr)
+                                .bold().monospacedDigit()
+                                .foregroundStyle(received >= total ? Theme.moneyIn : Theme.warning)
+                        }
+                        ForEach(incomeTotals) { CategoryTotalRow(item: $0, categories: categories, grandTotal: received) }
+                    }
+                }
+
+                if !spending.isEmpty {
+                    let totals = CategoryTotal.make(from: spending, categories: categories, broad: broadView)
                     Section("By category") {
                         Picker("Group by", selection: $broadView) {
                             Text("Broad").tag(true)

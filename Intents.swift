@@ -9,7 +9,7 @@ import Foundation
 /// Opens SpendTrack straight onto the "what was this for?" screen.
 struct LogUPIPaymentIntent: AppIntent {
     static let title: LocalizedStringResource = "Log UPI Payment"
-    static let description = IntentDescription("Reads a bank debit SMS, saves the payment and opens SpendTrack so you can pick a category and payee.")
+    static let description = IntentDescription("Reads a bank SMS (payment or money received), saves it and opens SpendTrack so you can label it.")
     static let openAppWhenRun: Bool = true
 
     @Parameter(title: "Message text")
@@ -32,7 +32,7 @@ struct LogUPIPaymentIntent: AppIntent {
 /// (useful if the phone is locked or you don't want to be pulled out of your UPI app).
 struct LogUPIPaymentQuietlyIntent: AppIntent {
     static let title: LocalizedStringResource = "Log UPI Payment (Notify)"
-    static let description = IntentDescription("Reads a bank debit SMS, saves the payment and sends a notification you can tap to categorise it.")
+    static let description = IntentDescription("Reads a bank SMS (payment or money received), saves it and sends a notification you can tap to label it.")
     static let openAppWhenRun: Bool = false
 
     @Parameter(title: "Message text")

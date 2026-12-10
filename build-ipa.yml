@@ -1,0 +1,90 @@
+name: Build SpendTrack IPA
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    strategy:
+      matrix:
+        # Only the full app now. Keep the name "full": it sets the bundle ID com.spendtrack.full,
+        # so new builds install over the app already on your phone and keep your data.
+        variant: [ full ]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Put uploaded files into the Xcode folder layout
+        run: |
+          if [ -f Models.swift ]; then
+            mkdir -p SpendTrack/Assets.xcassets/AccentColor.colorset SpendTrack/Assets.xcassets/AppIcon.appiconset SpendTrack.xcodeproj
+            mv *.swift SpendTrack/
+            mv project.pbxproj SpendTrack.xcodeproj/
+            mv AppIcon.png SpendTrack/Assets.xcassets/AppIcon.appiconset/
+            rm -f Contents*.json
+            printf '%s\n' '{ "info" : { "author" : "xcode", "version" : 1 } }' > SpendTrack/Assets.xcassets/Contents.json
+            printf '%s\n' '{ "colors" : [ { "color" : { "color-space" : "srgb", "components" : { "alpha" : "1.000", "blue" : "1.000", "green" : "1.000", "red" : "1.000" } }, "idiom" : "universal" } ], "info" : { "author" : "xcode", "version" : 1 } }' > SpendTrack/Assets.xcassets/AccentColor.colorset/Contents.json
+            printf '%s\n' '{ "images" : [ { "filename" : "AppIcon.png", "idiom" : "universal", "platform" : "ios", "size" : "1024x1024" } ], "info" : { "author" : "xcode", "version" : 1 } }' > SpendTrack/Assets.xcassets/AppIcon.appiconset/Contents.json
+          fi
+
+      - name: Make the ${{ matrix.variant }} variant
+        run: |
+          case "${{ matrix.variant }}" in
+            nointents)
+              rm SpendTrack/Intents.swift ;;
+            minimal)
+              rm SpendTrack/*.swift
+              printf '%s\n' 'import SwiftUI' '' '@main' 'struct MinimalApp: App {' '    var body: some Scene {' '        WindowGroup { Text("SpendTrack test build works") }' '    }' '}' > SpendTrack/MinimalApp.swift ;;
+          esac
+          ls SpendTrack
+
+      - name: Use latest stable Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Build (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild \
+            -project SpendTrack.xcodeproj \
+            -target SpendTrack \
+            -configuration Release \
+            -sdk iphoneos \
+            SYMROOT="$PWD/build" \
+            PRODUCT_BUNDLE_IDENTIFIER="com.spendtrack.${{ matrix.variant }}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build | tee build.log | grep -E "error:|warning: .*SpendTrack/|BUILD (SUCCEEDED|FAILED)" || true
+          test -d build/Release-iphoneos/SpendTrack.app
+
+      - name: Package .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/Release-iphoneos/SpendTrack.app Payload/
+          codesign --force --sign - --timestamp=none Payload/SpendTrack.app
+          zip -qry SpendTrack-${{ matrix.variant }}.ipa Payload
+          echo "== app contents ==" > app-info.txt
+          find Payload -maxdepth 4 >> app-info.txt
+          echo "== Info.plist ==" >> app-info.txt
+          plutil -p Payload/SpendTrack.app/Info.plist >> app-info.txt
+          cat app-info.txt
+
+      - name: Upload .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpendTrack-${{ matrix.variant }}
+          path: |
+            SpendTrack-${{ matrix.variant }}.ipa
+            app-info.txt
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ matrix.variant }}
+          path: build.log

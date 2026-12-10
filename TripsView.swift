@@ -25,8 +25,8 @@ struct TripsView: View {
                                     if trip.isActive {
                                         Text("ACTIVE").font(.caption2.bold())
                                             .padding(.horizontal, 6).padding(.vertical, 2)
-                                            .background(.teal.opacity(0.2), in: Capsule())
-                                            .foregroundStyle(.teal)
+                                            .background(Theme.pop, in: Capsule())
+                                            .foregroundStyle(.white)
                                     }
                                 }
                                 Text(trip.dateRangeText).font(.caption).foregroundStyle(.secondary)
@@ -77,7 +77,7 @@ struct TripDetailView: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                     if let budget = trip.budget, budget > 0 {
                         ProgressView(value: min(trip.total, budget), total: budget)
-                            .tint(trip.total > budget ? .red : .teal)
+                            .tint(trip.total > budget ? Theme.warning : Theme.pop)
                         Text(trip.total > budget ? "Over budget by \((trip.total - budget).inr)"
                                                  : "\((budget - trip.total).inr) left of \(budget.inr)")
                             .font(.caption).foregroundStyle(.secondary)
