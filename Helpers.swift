@@ -1,0 +1,235 @@
+import SwiftUI
+
+extension Double {
+    /// ₹1,23,456.5 style (Indian grouping).
+    var inr: String {
+        formatted(.currency(code: "INR").locale(Locale(identifier: "en_IN")).precision(.fractionLength(0...2)))
+    }
+}
+
+extension Color {
+    init(hex: String) {
+        var s = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.hasPrefix("#") { s.removeFirst() }
+        var v: UInt64 = 0
+        Scanner(string: s).scanHexInt64(&v)
+        self.init(red: Double((v >> 16) & 0xFF) / 255,
+                  green: Double((v >> 8) & 0xFF) / 255,
+                  blue: Double(v & 0xFF) / 255)
+    }
+}
+
+// MARK: - Week / month / year periods
+
+enum Period: String, CaseIterable, Identifiable {
+    case week = "Week", month = "Month", year = "Year", all = "All"
+    var id: String { rawValue }
+
+    private var component: Calendar.Component? {
+        switch self {
+        case .week: return .weekOfYear
+        case .month: return .month
+        case .year: return .year
+        case .all: return nil
+        }
+    }
+
+    /// offset 0 = current week/month/year, -1 = previous, etc.
+    func interval(offset: Int, now: Date = .now) -> DateInterval? {
+        guard let comp = component else { return nil }
+        let cal = Calendar.current
+        let ref = cal.date(byAdding: comp, value: offset, to: now) ?? now
+        return cal.dateInterval(of: comp, for: ref)
+    }
+
+    func title(offset: Int) -> String {
+        guard let iv = interval(offset: offset) else { return "All time" }
+        switch self {
+        case .week:
+            if offset == 0 { return "This week" }
+            if offset == -1 { return "Last week" }
+            let end = iv.end.addingTimeInterval(-1)
+            return "\(iv.start.formatted(.dateTime.day().month(.abbreviated))) – \(end.formatted(.dateTime.day().month(.abbreviated)))"
+        case .month:
+            return offset == 0 ? "This month" : iv.start.formatted(.dateTime.month(.wide).year())
+        case .year:
+            return iv.start.formatted(.dateTime.year())
+        case .all:
+            return "All time"
+        }
+    }
+}
+
+struct PeriodNavigator: View {
+    @Binding var period: Period
+    @Binding var offset: Int
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Picker("Period", selection: $period) {
+                ForEach(Period.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: period) { offset = 0 }
+
+            if period != .all {
+                HStack {
+                    Button { offset -= 1 } label: { Image(systemName: "chevron.left") }
+                    Spacer()
+                    Text(period.title(offset: offset)).font(.headline)
+                    Spacer()
+                    Button { offset += 1 } label: { Image(systemName: "chevron.right") }
+                        .disabled(offset >= 0)
+                }
+                .buttonStyle(.borderless)
+            }
+        }
+    }
+}
+
+// MARK: - Small shared views
+
+struct CategoryIcon: View {
+    let category: SpendCategory?
+    var size: CGFloat = 36
+
+    var body: some View {
+        let color = category?.color ?? .gray
+        Image(systemName: category?.icon ?? "questionmark")
+            .font(.system(size: size * 0.45, weight: .semibold))
+            .foregroundStyle(color)
+            .frame(width: size, height: size)
+            .background(color.opacity(0.15), in: RoundedRectangle(cornerRadius: size * 0.3))
+    }
+}
+
+struct ExpenseRow: View {
+    let expense: Expense
+    let categories: [SpendCategory]
+
+    private var categoryLabel: String {
+        guard let name = expense.categoryName else { return "Needs category" }
+        if let parent = categories.named(name)?.parentName { return "\(parent) · \(name)" }
+        return name
+    }
+
+    var body: some View {
+        let cat = categories.first { $0.name == expense.categoryName }
+        HStack(spacing: 12) {
+            CategoryIcon(category: cat)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(expense.displayPayee).font(.body).lineLimit(1)
+                HStack(spacing: 4) {
+                    Image(systemName: expense.method.icon)
+                    Text(categoryLabel)
+                        .foregroundStyle(expense.isPending ? Color.orange : Color.secondary)
+                    if let trip = expense.trip {
+                        Text("· \(trip.name)").lineLimit(1)
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            Spacer()
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(expense.amount.inr).font(.body.monospacedDigit().weight(.semibold))
+                Text(expense.date.formatted(.dateTime.hour().minute()))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+extension Array where Element == SpendCategory {
+    var broad: [SpendCategory] { filter(\.isBroad) }
+    func children(of parent: String) -> [SpendCategory] { filter { $0.parentName == parent } }
+    func named(_ name: String?) -> SpendCategory? { first { $0.name == name } }
+
+    /// "Restaurants" → "Food"; "Food" → "Food"; nil → "Uncategorised".
+    func broadName(for name: String?) -> String {
+        guard let name else { return "Uncategorised" }
+        return named(name)?.parentName ?? name
+    }
+}
+
+/// Pick a broad category (Food, Shopping…) and, optionally, a sub-category (Restaurants, Groceries…).
+/// `selection` holds the sub-category name if one is chosen, otherwise the broad name.
+struct CategoryGrid: View {
+    let categories: [SpendCategory]
+    @Binding var selection: String?
+
+    private var selectedBroad: String? {
+        guard let selection else { return nil }
+        return categories.broadName(for: selection)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 78), spacing: 10)], spacing: 10) {
+                ForEach(categories.broad) { cat in
+                    let selected = selectedBroad == cat.name
+                    Button {
+                        selection = cat.name
+                    } label: {
+                        VStack(spacing: 6) {
+                            CategoryIcon(category: cat, size: 40)
+                            Text(cat.name)
+                                .font(.caption2)
+                                .multilineTextAlignment(.center)
+                                .lineLimit(2)
+                                .foregroundStyle(.primary)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 78)
+                        .padding(6)
+                        .background(selected ? cat.color.opacity(0.18) : Color(.secondarySystemBackground),
+                                    in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12)
+                            .stroke(selected ? cat.color : .clear, lineWidth: 2))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if let broad = selectedBroad, let parent = categories.named(broad) {
+                let subs = categories.children(of: broad)
+                if !subs.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("More specific? (optional)").font(.caption).foregroundStyle(.secondary)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(subs) { sub in
+                                    let on = selection == sub.name
+                                    Button {
+                                        selection = on ? broad : sub.name
+                                    } label: {
+                                        Label(sub.name, systemImage: sub.icon)
+                                            .font(.caption)
+                                            .padding(.horizontal, 10).padding(.vertical, 7)
+                                            .background(on ? parent.color : parent.color.opacity(0.12), in: Capsule())
+                                            .foregroundStyle(on ? Color.white : Color.primary)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Picker for "which trip does this belong to?" (or none).
+struct TripPicker: View {
+    let trips: [Trip]
+    @Binding var selection: Trip?
+
+    var body: some View {
+        Picker("Trip", selection: $selection) {
+            Text("None").tag(Trip?.none)
+            ForEach(trips) { trip in
+                Text(trip.isActive ? "\(trip.name) (active)" : trip.name).tag(Optional(trip))
+            }
+        }
+    }
+}
