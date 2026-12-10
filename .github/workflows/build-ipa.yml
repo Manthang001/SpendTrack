@@ -13,52 +13,75 @@ jobs:
 
       - name: Put uploaded files into the Xcode folder layout
         run: |
+          mkdir -p SpendTrack SpendTrackWidget Shared Config SpendTrack.xcodeproj
+          # Widget, shared and config files (uploaded flat) go to their own folders first
+          [ -f NetWidget.swift ] && mv NetWidget.swift SpendTrackWidget/
+          [ -f WidgetSnapshot.swift ] && mv WidgetSnapshot.swift Shared/
+          for f in SpendTrack.entitlements SpendTrackWidget.entitlements SpendTrackWidget-Info.plist; do
+            [ -f "$f" ] && mv "$f" Config/
+          done
           if [ -f Models.swift ]; then
-            mkdir -p SpendTrack/Assets.xcassets/AccentColor.colorset SpendTrack/Assets.xcassets/AppIcon.appiconset SpendTrack.xcodeproj
+            mkdir -p SpendTrack/Assets.xcassets/AccentColor.colorset SpendTrack/Assets.xcassets/AppIcon.appiconset
             mv *.swift SpendTrack/
             mv project.pbxproj SpendTrack.xcodeproj/
             mv AppIcon.png SpendTrack/Assets.xcassets/AppIcon.appiconset/
             rm -f Contents*.json
             printf '%s\n' '{ "info" : { "author" : "xcode", "version" : 1 } }' > SpendTrack/Assets.xcassets/Contents.json
-            printf '%s\n' '{ "colors" : [ { "color" : { "color-space" : "srgb", "components" : { "alpha" : "1.000", "blue" : "0.780", "green" : "0.690", "red" : "0.188" } }, "idiom" : "universal" } ], "info" : { "author" : "xcode", "version" : 1 } }' > SpendTrack/Assets.xcassets/AccentColor.colorset/Contents.json
+            printf '%s\n' '{ "colors" : [ { "color" : { "color-space" : "srgb", "components" : { "alpha" : "1.000", "blue" : "1.000", "green" : "1.000", "red" : "1.000" } }, "idiom" : "universal" } ], "info" : { "author" : "xcode", "version" : 1 } }' > SpendTrack/Assets.xcassets/AccentColor.colorset/Contents.json
             printf '%s\n' '{ "images" : [ { "filename" : "AppIcon.png", "idiom" : "universal", "platform" : "ios", "size" : "1024x1024" } ], "info" : { "author" : "xcode", "version" : 1 } }' > SpendTrack/Assets.xcassets/AppIcon.appiconset/Contents.json
           fi
-          find SpendTrack SpendTrack.xcodeproj -type f | sort
+          echo "== layout =="
+          find SpendTrack SpendTrackWidget Shared Config SpendTrack.xcodeproj -type f | sort
 
       - name: Use latest stable Xcode
         uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
 
-      - name: Build (unsigned)
+      - name: Build app + widget (unsigned)
         run: |
           set -o pipefail
+          xcodebuild -version
           xcodebuild \
             -project SpendTrack.xcodeproj \
-            -target SpendTrack \
+            -alltargets \
             -configuration Release \
             -sdk iphoneos \
             SYMROOT="$PWD/build" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build | tee build.log | grep -E "error:|warning: .*SpendTrack/|BUILD (SUCCEEDED|FAILED)" || true
+            build | tee build.log | grep -E "error:|warning: .*(SpendTrack|Shared)/|BUILD (SUCCEEDED|FAILED)" || true
           test -d build/Release-iphoneos/SpendTrack.app
+          test -d build/Release-iphoneos/SpendTrack.app/PlugIns/SpendTrackWidget.appex
 
-      - name: Package .ipa
+      - name: Package .ipa (placeholder signature with the app group, for SideStore to replace)
         run: |
           mkdir -p Payload
           cp -R build/Release-iphoneos/SpendTrack.app Payload/
-          codesign --force --sign - --timestamp=none Payload/SpendTrack.app
-          zip -qry SpendTrack.ipa Payload
+          codesign --force --sign - --timestamp=none \
+            --entitlements Config/SpendTrackWidget.entitlements \
+            Payload/SpendTrack.app/PlugIns/SpendTrackWidget.appex
+          codesign --force --sign - --timestamp=none \
+            --entitlements Config/SpendTrack.entitlements \
+            Payload/SpendTrack.app
+          zip -qry SpendTrack-full.ipa Payload
+          echo "== app contents ==" > app-info.txt
+          find Payload -maxdepth 5 >> app-info.txt
+          echo "== entitlements ==" >> app-info.txt
+          codesign -d --entitlements - Payload/SpendTrack.app >> app-info.txt 2>&1
+          codesign -d --entitlements - Payload/SpendTrack.app/PlugIns/SpendTrackWidget.appex >> app-info.txt 2>&1
+          cat app-info.txt
 
       - name: Upload .ipa
         uses: actions/upload-artifact@v4
         with:
-          name: SpendTrack-ipa
-          path: SpendTrack.ipa
+          name: SpendTrack-full
+          path: |
+            SpendTrack-full.ipa
+            app-info.txt
 
-      - name: Upload build log (for fixing errors)
+      - name: Upload build log
         if: always()
         uses: actions/upload-artifact@v4
         with:
