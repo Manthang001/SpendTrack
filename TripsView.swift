@@ -77,7 +77,7 @@ struct TripDetailView: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                     if let budget = trip.budget, budget > 0 {
                         ProgressView(value: min(trip.total, budget), total: budget)
-                            .tint(trip.total > budget ? Theme.warning : Theme.pop)
+                            .tint(.white)
                         Text(trip.total > budget ? "Over budget by \((trip.total - budget).inr)"
                                                  : "\((budget - trip.total).inr) left of \(budget.inr)")
                             .font(.caption).foregroundStyle(.secondary)
@@ -97,8 +97,9 @@ struct TripDetailView: View {
                 Section("By category") {
                     CategoryDonut(totals: byCategory, categories: categories)
                         .frame(height: 180)
-                    ForEach(byCategory) { item in
-                        CategoryTotalRow(item: item, categories: categories, grandTotal: trip.total)
+                    ForEach(Array(byCategory.enumerated()), id: \.element.id) { pair in
+                        CategoryTotalRow(item: pair.element, categories: categories, grandTotal: trip.total,
+                                         rank: pair.offset, count: byCategory.count)
                     }
                 }
             }
@@ -138,6 +139,7 @@ struct TripEditor: View {
                 TextField("Trip name (e.g. Goa Dec '26)", text: $name)
                 DatePicker("Starts", selection: $start, displayedComponents: .date)
                 Toggle("Has an end date", isOn: $hasEnd)
+                    .tint(Theme.pop)
                 if hasEnd {
                     DatePicker("Ends", selection: $end, in: start..., displayedComponents: .date)
                 }
@@ -149,8 +151,10 @@ struct TripEditor: View {
                 }
                 if trip == nil && !hasEnd {
                     Toggle("Make active now", isOn: $makeActive)
+                    .tint(Theme.pop)
                 }
                 Toggle("Add payments already made in these dates", isOn: $assignExisting)
+                    .tint(Theme.pop)
             }
             .navigationTitle(trip == nil ? "New Trip" : "Edit Trip")
             .navigationBarTitleDisplayMode(.inline)

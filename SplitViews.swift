@@ -157,7 +157,7 @@ struct RepaymentPicker: View {
                 } label: {
                     HStack {
                         Image(systemName: selected.contains(share.uid) ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(selected.contains(share.uid) ? Theme.pop : Theme.secondaryText)
+                            .foregroundStyle(selected.contains(share.uid) ? Color.white : Theme.secondaryText)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(share.personName).foregroundStyle(.primary)
                             if let e = share.expense {

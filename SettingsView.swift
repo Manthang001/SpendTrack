@@ -263,19 +263,8 @@ struct NewCategoryView: View {
                         ForEach(icons, id: \.self) { i in
                             Image(systemName: i)
                                 .frame(width: 36, height: 36)
-                                .background(icon == i ? Color(hex: parentColor ?? colorHex).opacity(0.25) : .clear, in: Circle())
+                                .background(icon == i ? Theme.tileSelected : .clear, in: Circle())
                                 .onTapGesture { icon = i }
-                        }
-                    }
-                }
-                if parentName == nil {
-                    Section("Colour") {
-                        HStack {
-                            ForEach(colors, id: \.self) { c in
-                                Circle().fill(Color(hex: c)).frame(width: 26, height: 26)
-                                    .overlay(Circle().stroke(.primary, lineWidth: colorHex == c ? 2 : 0))
-                                    .onTapGesture { colorHex = c }
-                            }
                         }
                     }
                 }

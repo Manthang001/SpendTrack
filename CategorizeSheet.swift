@@ -99,6 +99,7 @@ private struct CategorizeForm: View {
                     }
                     if !(kind == .income && isRepayment) {
                         Toggle("Remember for this person next time", isOn: $remember)
+                    .tint(Theme.pop)
                     }
                 }
 

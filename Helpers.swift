@@ -131,7 +131,8 @@ struct ExpenseRow: View {
                 HStack(spacing: 4) {
                     Image(systemName: expense.method.icon)
                     Text(categoryLabel)
-                        .foregroundStyle(expense.isPending ? Theme.pop : Theme.secondaryText)
+                        .foregroundStyle(expense.isPending ? Color.white : Theme.secondaryText)
+                        .fontWeight(expense.isPending ? .semibold : .regular)
                     if let trip = expense.trip {
                         Text("· \(trip.name)").lineLimit(1)
                     }

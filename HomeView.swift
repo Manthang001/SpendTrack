@@ -151,9 +151,24 @@ struct HomeView: View {
                                                systemImage: "indianrupeesign.circle",
                                                description: Text("Set up the Shortcuts automation in Settings, or tap + to add one."))
                     }
-                    ForEach(expenses.prefix(15)) { e in
+                    ForEach(expenses.prefix(5)) { e in
                         Button { editing = e } label: {
                             ExpenseRow(expense: e, categories: categories)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    if !expenses.isEmpty {
+                        Button {
+                            router.tab = .history
+                        } label: {
+                            HStack {
+                                Text("See all")
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(Theme.secondaryText)
+                            }
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
@@ -210,7 +225,7 @@ struct ActiveTripBanner: View {
                 .font(.caption).foregroundStyle(.secondary)
             if let budget = trip.budget, budget > 0 {
                 ProgressView(value: min(trip.total, budget), total: budget)
-                    .tint(trip.total > budget ? Theme.warning : Theme.pop)
+                    .tint(.white)
                 Text("\(trip.total.inr) of \(budget.inr) budget")
                     .font(.caption2).foregroundStyle(.secondary)
             }

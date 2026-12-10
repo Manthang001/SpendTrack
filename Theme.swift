@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Instagram-style dark theme: black background, white text, grey tiles, very few colour pops.
+/// Black, white and grey only: black background, white text, grey tiles.
 enum Theme {
     static let background = Color.black
     /// Tiles inside list rows (category buttons, chips).
@@ -11,20 +11,19 @@ enum Theme {
     static let stroke = Color(hex: "#363636")
     static let secondaryText = Color(hex: "#A8A8A8")
 
-    // The only colour pops.
-    static let pop = Color(hex: "#0095F6")        // Instagram blue: switches, links
-    static let moneyIn = Color(hex: "#3DDC84")    // received
-    static let warning = Color(hex: "#ED4956")    // over budget / negative net
-    /// Instagram's gradient, used on charts and progress bars.
-    static let gradient = LinearGradient(
-        colors: [Color(hex: "#FEDA75"), Color(hex: "#FA7E1E"), Color(hex: "#D62976"),
-                 Color(hex: "#962FBF"), Color(hex: "#4F5BD5")],
-        startPoint: .bottomLeading, endPoint: .topTrailing)
+    // Fully monochrome: these used to be colours, now they're white / grey.
+    /// Switch tracks, badges, "selected" marks.
+    static let pop = Color(white: 0.45)
+    /// Money received (shown with a "+" sign instead of green).
+    static let moneyIn = Color.white
+    /// Over budget / negative net (shown with wording and a "−" sign instead of red).
+    static let warning = Color.white
 
-    /// Only small UIKit tweaks: blue switches and grey segmented controls.
+    /// Only small UIKit tweaks: grey switches, badges and segmented controls.
     /// Navigation and tab bars are left to iOS so they look right on every iOS version.
     static func applyUIKitAppearance() {
-        UISwitch.appearance().onTintColor = UIColor(red: 0, green: 0.584, blue: 0.965, alpha: 1)
+        UISwitch.appearance().onTintColor = UIColor(white: 0.45, alpha: 1)
+        UITabBarItem.appearance().badgeColor = UIColor(white: 0.35, alpha: 1)
         UISegmentedControl.appearance().selectedSegmentTintColor = UIColor(white: 0.32, alpha: 1)
     }
 }
