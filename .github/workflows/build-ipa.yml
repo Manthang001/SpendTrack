@@ -49,6 +49,7 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/Release-iphoneos/SpendTrack.app Payload/
+          codesign --force --sign - --timestamp=none Payload/SpendTrack.app
           zip -qry SpendTrack.ipa Payload
 
       - name: Upload .ipa
