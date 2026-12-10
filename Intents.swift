@@ -44,6 +44,7 @@ struct LogUPIPaymentQuietlyIntent: AppIntent {
         switch result {
         case .created(let e):
             NotificationManager.shared.notifyPending(e)
+            WidgetSync.update(context: DataStore.container.mainContext)
             return .result(dialog: "Logged \(e.amount.inr)")
         case .duplicate:
             return .result(dialog: "Already logged")
