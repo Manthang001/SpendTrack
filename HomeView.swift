@@ -129,18 +129,30 @@ struct HomeView: View {
                     }
                 }
             }
-            // Standard large title, same position as other Apple apps (e.g. Fitness "Summary").
-            .navigationTitle("SpendTrack")
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+            // Our own header so the title and the gear sit on the same line, right under the status bar.
+            .contentMargins(.top, 4, for: .scrollContent)
+            .toolbar(.hidden, for: .navigationBar)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                HStack(alignment: .center) {
+                    Text("SpendTrack")
+                        .font(.largeTitle.bold())
+                    Spacer()
                     Button {
                         router.showSettings = true
                     } label: {
                         Image(systemName: "gearshape")
+                            .font(.system(size: 18, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .frame(width: 40, height: 40)
+                            .background(Color(.tertiarySystemFill), in: Circle())
                     }
+                    .buttonStyle(.plain)
                     .accessibilityLabel("Settings")
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 6)
+                .padding(.bottom, 8)
+                .background(Color(.systemGroupedBackground))
             }
             .sheet(item: $editing) { e in
                 ExpenseEditor(expense: e)

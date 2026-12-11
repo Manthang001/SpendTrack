@@ -29,48 +29,130 @@ struct ContentView: View {
 
     var body: some View {
         @Bindable var router = router
-        TabView(selection: tabSelection) {
-            HomeView()
-                .tabItem { Label("Home", systemImage: "house") }
-                .badge(pending.count)
-                .tag(AppTab.home)
-            HistoryView()
-                .tabItem { Label("History", systemImage: "list.bullet.rectangle") }
-                .tag(AppTab.history)
-            Color.clear
-                .tabItem { Label("Add", systemImage: "plus.circle.fill") }
-                .tag(AppTab.add)
-            TripsView()
-                .tabItem { Label("Trips", systemImage: "airplane") }
-                .tag(AppTab.trips)
-            InsightsView()
-                .tabItem { Label("Insights", systemImage: "chart.pie") }
-                .tag(AppTab.insights)
-        }
-        .confirmationDialog("Add", isPresented: $router.showAddChooser, titleVisibility: .hidden) {
-            Button("UPI payment") { router.startAdding(.upi) }
-            Button("Cash payment") { router.startAdding(.cash) }
-            Button("Card payment") { router.startAdding(.card) }
-            Button("Money received") { router.startAdding(.upi, kind: .income) }
-            Button("Cancel", role: .cancel) {}
-        }
-        .sheet(item: $router.categorizeTarget) { ref in
-            CategorizeSheet(uid: ref.id)
-        }
-        // Refresh the widget whenever this month's totals change, and when leaving the app.
-        .task(id: "\(monthTotals.received)|\(monthTotals.spent)") {
-            WidgetSync.publish(received: monthTotals.received, spent: monthTotals.spent)
-        }
-        .onChange(of: scenePhase) {
-            if scenePhase == .background {
+        tabs
+            .sheet(isPresented: $router.showAddChooser, onDismiss: {
+                // Open the form only after the chooser has slid away, so the two sheets don't jump.
+                if let next = router.pendingAdd {
+                    router.pendingAdd = nil
+                    router.startAdding(next.method, kind: next.kind)
+                }
+            }) {
+                AddChooserSheet()
+                    .presentationDetents([.height(330)])
+                    .presentationDragIndicator(.visible)
+                    .presentationCornerRadius(28)
+            }
+            .sheet(item: $router.categorizeTarget) { ref in
+                CategorizeSheet(uid: ref.id)
+            }
+            // Refresh the widget whenever this month's totals change, and when leaving the app.
+            .task(id: "\(monthTotals.received)|\(monthTotals.spent)") {
                 WidgetSync.publish(received: monthTotals.received, spent: monthTotals.spent)
             }
+            .onChange(of: scenePhase) {
+                if scenePhase == .background {
+                    WidgetSync.publish(received: monthTotals.received, spent: monthTotals.spent)
+                }
+            }
+            .sheet(isPresented: $router.showAddExpense) {
+                ExpenseEditor(expense: nil, defaultMethod: router.addMethod, defaultKind: router.addKind)
+            }
+            .sheet(isPresented: $router.showSettings) {
+                SettingsView()
+            }
+    }
+
+    /// iOS 18+: + uses the "search" slot, which iOS 26 shows as its own round button at the bottom right.
+    /// iOS 17: + is simply the last tab (rightmost).
+    @ViewBuilder
+    private var tabs: some View {
+        if #available(iOS 18.0, *) {
+            TabView(selection: tabSelection) {
+                Tab("Home", systemImage: "house", value: AppTab.home) { HomeView() }
+                    .badge(pending.count)
+                Tab("History", systemImage: "list.bullet.rectangle", value: AppTab.history) { HistoryView() }
+                Tab("Trips", systemImage: "airplane", value: AppTab.trips) { TripsView() }
+                Tab("Insights", systemImage: "chart.bar", value: AppTab.insights) { InsightsView() }
+                Tab("Add", systemImage: "plus", value: AppTab.add, role: .search) { Color.clear }
+            }
+        } else {
+            TabView(selection: tabSelection) {
+                HomeView()
+                    .tabItem { Label("Home", systemImage: "house") }
+                    .badge(pending.count)
+                    .tag(AppTab.home)
+                HistoryView()
+                    .tabItem { Label("History", systemImage: "list.bullet.rectangle") }
+                    .tag(AppTab.history)
+                TripsView()
+                    .tabItem { Label("Trips", systemImage: "airplane") }
+                    .tag(AppTab.trips)
+                InsightsView()
+                    .tabItem { Label("Insights", systemImage: "chart.bar") }
+                    .tag(AppTab.insights)
+                Color.clear
+                    .tabItem { Label("Add", systemImage: "plus.circle") }
+                    .tag(AppTab.add)
+            }
         }
-        .sheet(isPresented: $router.showAddExpense) {
-            ExpenseEditor(expense: nil, defaultMethod: router.addMethod, defaultKind: router.addKind)
-        }
-        .sheet(isPresented: $router.showSettings) {
-            SettingsView()
+    }
+}
+
+/// Small sheet that slides up from the + button.
+struct AddChooserSheet: View {
+    @Environment(Router.self) private var router
+    @Environment(\.dismiss) private var dismiss
+
+    private struct Option: Identifiable {
+        let title: String
+        let subtitle: String
+        let icon: String
+        let method: PaymentMethod
+        let kind: TxKind
+        var id: String { title }
+    }
+
+    private let options = [
+        Option(title: "UPI payment", subtitle: "Paid with GPay, PhonePe…", icon: "qrcode", method: .upi, kind: .expense),
+        Option(title: "Cash payment", subtitle: "Paid in cash", icon: "banknote", method: .cash, kind: .expense),
+        Option(title: "Card payment", subtitle: "Debit or credit card", icon: "creditcard", method: .card, kind: .expense),
+        Option(title: "Money received", subtitle: "Income or a friend paying you", icon: "arrow.down.circle", method: .upi, kind: .income),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Add")
+                .font(.title3.bold())
+                .padding(.horizontal, 20)
+                .padding(.top, 22)
+                .padding(.bottom, 6)
+            ForEach(options) { option in
+                Button {
+                    router.pendingAdd = (option.method, option.kind)
+                    dismiss()
+                } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: option.icon)
+                            .font(.system(size: 17))
+                            .frame(width: 36, height: 36)
+                            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(option.title).font(.body)
+                            Text(option.subtitle).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 6)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer(minLength: 0)
         }
     }
 }

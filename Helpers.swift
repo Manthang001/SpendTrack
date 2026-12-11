@@ -96,9 +96,9 @@ struct CategoryIcon: View {
     var body: some View {
         Image(systemName: category?.icon ?? "questionmark")
             .font(.system(size: size * 0.42, weight: .regular))
-            .foregroundStyle(.white)
+            .foregroundStyle(.primary)
             .frame(width: size, height: size)
-            .background(category?.color ?? Color(.systemGray), in: RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
+            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
     }
 }
 
@@ -120,9 +120,9 @@ struct ExpenseRow: View {
             if expense.isSettlement {
                 Image(systemName: "arrow.uturn.left")
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .frame(width: 36, height: 36)
-                    .background(Color.green, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             } else {
                 CategoryIcon(category: cat)
             }
@@ -200,7 +200,10 @@ struct CategoryGrid: View {
                         selection = cat.name
                     } label: {
                         VStack(spacing: 6) {
-                            CategoryIcon(category: cat, size: 32)
+                            Image(systemName: cat.icon)
+                                .font(.system(size: 20))
+                                .foregroundStyle(.primary)
+                                .frame(height: 30)
                             Text(cat.name)
                                 .font(.caption2)
                                 .multilineTextAlignment(.center)

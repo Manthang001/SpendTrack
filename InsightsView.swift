@@ -139,14 +139,59 @@ struct InsightsView: View {
     /// Daily bars for week/month, monthly bars for year/all.
     private var bucketUnit: Calendar.Component { (period == .week || period == .month) ? .day : .month }
 
+    /// The day (or month) a date belongs to on the chart.
+    private func bucketKey(for date: Date) -> Date {
+        let cal = Calendar.current
+        return bucketUnit == .day ? cal.startOfDay(for: date)
+                                  : (cal.dateInterval(of: .month, for: date)?.start ?? date)
+    }
+
+    /// One bar per day (week/month) or month (year), including empty ones, up to today.
     private var buckets: [Bucket] {
         let cal = Calendar.current
-        let grouped = Dictionary(grouping: spending) { e -> Date in
-            bucketUnit == .day ? cal.startOfDay(for: e.date)
-                               : cal.dateInterval(of: .month, for: e.date)?.start ?? e.date
+        var sums: [Date: Double] = [:]
+        for e in spending { sums[bucketKey(for: e.date), default: 0] += e.spend }
+        guard let iv = period.interval(offset: offset) else {
+            // All time: months that have spending.
+            return sums.map { Bucket(date: $0.key, amount: $0.value) }.sorted { $0.date < $1.date }
         }
-        return grouped.map { Bucket(date: $0.key, amount: $0.value.reduce(0) { $0 + $1.spend }) }
-            .sorted { $0.date < $1.date }
+        var result: [Bucket] = []
+        var cursor = iv.start
+        let end = min(iv.end, Date.now)
+        while cursor < end {
+            result.append(Bucket(date: cursor, amount: sums[cursor] ?? 0))
+            guard let next = cal.date(byAdding: bucketUnit, value: 1, to: cursor) else { break }
+            cursor = next
+        }
+        return result
+    }
+
+    /// Today's bar (or this month's, in the year view) — the blue one.
+    private var currentKey: Date { bucketKey(for: .now) }
+    private var currentBucket: Bucket? { buckets.first { $0.date == currentKey } }
+
+    private var average: Double {
+        buckets.isEmpty ? 0 : buckets.reduce(0) { $0 + $1.amount } / Double(buckets.count)
+    }
+
+    private var averageLabel: String { bucketUnit == .day ? "Daily average" : "Monthly average" }
+    private var currentLabel: String { bucketUnit == .day ? "Today" : "This month" }
+
+    private var axisStride: (unit: Calendar.Component, count: Int) {
+        switch period {
+        case .week: return (.day, 1)
+        case .month: return (.day, 7)
+        case .year: return (.month, 1)
+        case .all: return (.month, 3)
+        }
+    }
+
+    private var axisFormat: Date.FormatStyle {
+        switch period {
+        case .week: return .dateTime.weekday(.narrow)
+        case .month: return .dateTime.day()
+        case .year, .all: return .dateTime.month(.narrow)
+        }
     }
 
     private var topPayees: [PayeeTotal] {
@@ -208,20 +253,45 @@ struct InsightsView: View {
             Text("\(spending.count) payments · your share of splits only")
                 .font(.caption).foregroundStyle(Theme.secondaryText)
             if !buckets.isEmpty {
-                Chart(buckets) { b in
-                    BarMark(x: .value("Date", b.date, unit: bucketUnit), y: .value("Spent", b.amount))
-                        .foregroundStyle(Theme.accent)
-                        .cornerRadius(3)
+                // Battery-style: average in grey, today in blue.
+                HStack(alignment: .firstTextBaseline, spacing: 28) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(averageLabel).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                        Text(average.inr).font(.title3.bold()).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    if let current = currentBucket {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(currentLabel).font(.footnote.weight(.semibold)).foregroundStyle(Theme.accent)
+                            Text(current.amount.inr).font(.title3.bold()).monospacedDigit().foregroundStyle(Theme.accent)
+                        }
+                    }
+                }
+                .padding(.top, 12)
+
+                Chart {
+                    ForEach(buckets) { b in
+                        BarMark(x: .value("Date", b.date, unit: bucketUnit), y: .value("Spent", b.amount))
+                            .foregroundStyle(b.date == currentKey ? Theme.accent : Color(.systemGray2))
+                            .cornerRadius(4)
+                    }
+                    if average > 0 {
+                        RuleMark(y: .value("Average", average))
+                            .foregroundStyle(Color(.systemGray))
+                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                            .annotation(position: .top, alignment: .trailing) {
+                                Text("Average").font(.caption2).foregroundStyle(.secondary)
+                            }
+                    }
                 }
                 .chartYAxis {
-                    AxisMarks(position: .leading) { _ in
-                        AxisGridLine()
+                    AxisMarks(position: .trailing) { _ in
                         AxisValueLabel().foregroundStyle(Theme.secondaryText)
                     }
                 }
                 .chartXAxis {
-                    AxisMarks { _ in
-                        AxisValueLabel().foregroundStyle(Theme.secondaryText)
+                    AxisMarks(values: .stride(by: axisStride.unit, count: axisStride.count)) { _ in
+                        AxisValueLabel(format: axisFormat, centered: true)
+                            .foregroundStyle(Theme.secondaryText)
                     }
                 }
                 .frame(height: 170)

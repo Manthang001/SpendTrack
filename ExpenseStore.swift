@@ -62,8 +62,10 @@ final class Router {
     var addMethod: PaymentMethod = .upi
     /// Spent or Received for the add form.
     var addKind: TxKind = .expense
-    /// The + tab's "what do you want to add?" menu.
+    /// The + button's "what do you want to add?" sheet.
     var showAddChooser = false
+    /// Chosen in that sheet; opened once the sheet has finished sliding away (smooth hand-over).
+    var pendingAdd: (method: PaymentMethod, kind: TxKind)?
     var showSettings = false
 
     func startAdding(_ method: PaymentMethod, kind: TxKind = .expense) {
