@@ -264,3 +264,89 @@ struct TripPicker: View {
         }
     }
 }
+
+// MARK: - Page header used by every tab (title and buttons on one line, under the status bar)
+
+/// Round grey button for the header (e.g. Settings gear, filter).
+struct HeaderIcon: View {
+    let systemImage: String
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 18, weight: .medium))
+            .foregroundStyle(.primary)
+            .frame(width: 40, height: 40)
+            .background(Color(.tertiarySystemFill), in: Circle())
+    }
+}
+
+private struct PageHeader<Trailing: View, Below: View>: ViewModifier {
+    let title: String
+    let trailing: Trailing
+    let below: Below
+
+    func body(content: Content) -> some View {
+        content
+            .contentMargins(.top, 4, for: .scrollContent)
+            .toolbar(.hidden, for: .navigationBar)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 10) {
+                    HStack(alignment: .center) {
+                        Text(title)
+                            .font(.largeTitle.bold())
+                        Spacer()
+                        trailing
+                    }
+                    below
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 6)
+                .padding(.bottom, 8)
+                .background(Color(.systemGroupedBackground))
+            }
+    }
+}
+
+extension View {
+    /// Big title on the left, optional buttons on the right, optional extra row (e.g. search) below.
+    func pageHeader<Trailing: View, Below: View>(_ title: String,
+                                                 @ViewBuilder trailing: () -> Trailing,
+                                                 @ViewBuilder below: () -> Below) -> some View {
+        modifier(PageHeader(title: title, trailing: trailing(), below: below()))
+    }
+
+    func pageHeader<Trailing: View>(_ title: String, @ViewBuilder trailing: () -> Trailing) -> some View {
+        modifier(PageHeader(title: title, trailing: trailing(), below: EmptyView()))
+    }
+
+    func pageHeader(_ title: String) -> some View {
+        modifier(PageHeader(title: title, trailing: EmptyView(), below: EmptyView()))
+    }
+}
+
+/// Search box for the History header (the built-in iOS search bar needs the system title bar).
+struct HeaderSearchField: View {
+    @Binding var text: String
+    let prompt: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField(prompt, text: $text)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+}

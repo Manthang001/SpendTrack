@@ -217,9 +217,8 @@ struct HistoryView: View {
                     }
                 }
             }
-            .searchable(text: $filter.search, prompt: "Payee, UPI ID, note, trip, friend")
-            .navigationTitle("History")
-            .toolbar {
+            .scrollDismissesKeyboard(.immediately)
+            .pageHeader("History") {
                 Menu {
                     Picker("Category", selection: $filter.category) {
                         Text("All categories").tag(String?.none)
@@ -233,10 +232,21 @@ struct HistoryView: View {
                         Text("All methods").tag(PaymentMethod?.none)
                         ForEach(PaymentMethod.allCases) { Text($0.rawValue).tag(Optional($0)) }
                     }
+                    if filter.isActive {
+                        Divider()
+                        Button("Clear filters") {
+                            filter.category = nil
+                            filter.kind = nil
+                            filter.method = nil
+                        }
+                    }
                 } label: {
-                    Image(systemName: filter.isActive
-                          ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                    HeaderIcon(systemImage: filter.isActive
+                               ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
                 }
+                .accessibilityLabel("Filter")
+            } below: {
+                HeaderSearchField(text: $filter.search, prompt: "Payee, UPI ID, note, trip, friend")
             }
             .sheet(item: $editing) { ExpenseEditor(expense: $0) }
         }

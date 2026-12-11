@@ -63,7 +63,7 @@ struct TripsView: View {
                     }
                 }
             }
-            .navigationTitle("Trips")
+            .pageHeader("Trips")
             .sheet(isPresented: $showNew) { TripEditor(trip: nil) }
         }
     }

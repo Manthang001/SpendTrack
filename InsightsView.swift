@@ -229,7 +229,7 @@ struct InsightsView: View {
                 .padding(.bottom, 30)
             }
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("Insights")
+            .pageHeader("Insights")
         }
     }
 
