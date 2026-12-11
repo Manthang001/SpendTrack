@@ -53,7 +53,7 @@ private struct CategorizeForm: View {
                     VStack(spacing: 4) {
                         Text(kind == .income ? "+\(expense.amount.inr)" : expense.amount.inr)
                             .font(.system(size: 40, weight: .bold, design: .rounded))
-                            .foregroundStyle(kind == .income ? Theme.moneyIn : Color.white)
+                            .foregroundStyle(kind == .income ? Theme.moneyIn : Color.primary)
                         Text(expense.date.formatted(date: .abbreviated, time: .shortened))
                             .font(.subheadline).foregroundStyle(.secondary)
                         if let vpa = expense.payeeVPA {
@@ -99,7 +99,6 @@ private struct CategorizeForm: View {
                     }
                     if !(kind == .income && isRepayment) {
                         Toggle("Remember for this person next time", isOn: $remember)
-                    .tint(Theme.pop)
                     }
                 }
 

@@ -241,6 +241,8 @@ final class SplitShare {
     var amount: Double = 0
     var isSettled: Bool = false
     var settledAt: Date?
+    /// How it was paid back: "Cash" or "UPI" (nil if not paid back yet).
+    var settledVia: String?
     /// The payment this share belongs to.
     var expense: Expense?
     /// The money-received transaction that paid it back (nil if settled in cash or not yet paid).

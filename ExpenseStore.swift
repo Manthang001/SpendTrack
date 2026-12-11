@@ -48,7 +48,8 @@ enum DataStore {
 
 struct ExpenseRef: Identifiable, Hashable { let id: UUID }
 
-enum AppTab: Hashable { case home, history, trips, insights, settings }
+/// Tabs in the bottom bar. `add` is the + button: it opens the add menu instead of a page.
+enum AppTab: Hashable { case home, history, add, trips, insights }
 
 @MainActor
 @Observable
@@ -59,6 +60,17 @@ final class Router {
     var showAddExpense = false
     /// Payment method the add form opens with (set by the Shortcuts / Action button actions).
     var addMethod: PaymentMethod = .upi
+    /// Spent or Received for the add form.
+    var addKind: TxKind = .expense
+    /// The + tab's "what do you want to add?" menu.
+    var showAddChooser = false
+    var showSettings = false
+
+    func startAdding(_ method: PaymentMethod, kind: TxKind = .expense) {
+        addMethod = method
+        addKind = kind
+        showAddExpense = true
+    }
 
     func categorize(_ uid: UUID) {
         tab = .home
@@ -187,17 +199,19 @@ enum ExpenseService {
             share.isSettled = true
             share.settledAt = credit.date
             share.settlement = credit
+            share.settledVia = "UPI"
         }
         credit.isSettlement = true
         credit.categoryName = SpendCategory.repaymentName
         try? context.save()
     }
 
-    /// Marks shares as settled without a linked transaction (e.g. paid back in cash).
-    static func settleManually(_ shares: [SplitShare], context: ModelContext) {
+    /// Marks shares as paid back without a linked transaction. `via` is "Cash" or "UPI".
+    static func settleManually(_ shares: [SplitShare], via: String, context: ModelContext) {
         for share in shares {
             share.isSettled = true
             share.settledAt = .now
+            share.settledVia = via
         }
         try? context.save()
     }
@@ -208,6 +222,7 @@ enum ExpenseService {
             share.isSettled = false
             share.settledAt = nil
             share.settlement = nil
+            share.settledVia = nil
         }
         context.delete(expense)
         try? context.save()
@@ -222,6 +237,7 @@ enum ExpenseService {
         share.isSettled = false
         share.settledAt = nil
         share.settlement = nil
+        share.settledVia = nil
         try? context.save()
     }
 

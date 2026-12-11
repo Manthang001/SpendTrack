@@ -28,34 +28,15 @@ struct CategoryTotal: Identifiable {
     }
 }
 
-// MARK: - Monochrome look
-
-enum Mono {
-    /// White for the biggest slice, fading to dark grey for the smallest.
-    static func shade(_ rank: Int, of count: Int) -> Color {
-        guard count > 1 else { return .white }
-        let t = Double(rank) / Double(count - 1)
-        return Color(white: 1.0 - 0.7 * t)
-    }
-}
+// MARK: - Card style (standard iOS grouped card)
 
 extension View {
-    /// Apple "Liquid Glass" card on iOS 26+, frosted material on older iOS.
-    @ViewBuilder
-    func glassCard(cornerRadius: CGFloat = 24) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let padded = self
-            .padding(18)
+    func card(cornerRadius: CGFloat = 16) -> some View {
+        self
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-        if #available(iOS 26.0, *) {
-            padded
-                .background(Color.white.opacity(0.04), in: shape)
-                .glassEffect(.regular, in: shape)
-        } else {
-            padded
-                .background(.ultraThinMaterial, in: shape)
-                .overlay(shape.stroke(Color.white.opacity(0.08), lineWidth: 0.5))
-        }
+            .background(Color(.secondarySystemGroupedBackground),
+                        in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
 }
 
@@ -69,15 +50,15 @@ struct CardTitle: View {
     }
 }
 
-/// Thin grey track with a white fill, used instead of coloured bars.
+/// Thin track with a coloured fill showing a share of the total.
 struct ShareBar: View {
     let fraction: Double
-    var shade: Color = .white
+    var shade: Color = Theme.accent
 
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.1))
+                Capsule().fill(Color(.tertiarySystemFill))
                 Capsule().fill(shade).frame(width: max(3, geo.size.width * min(1, max(0, fraction))))
             }
         }
@@ -94,7 +75,7 @@ struct CategoryDonut: View {
     var body: some View {
         Chart(Array(totals.enumerated()), id: \.element.id) { pair in
             SectorMark(angle: .value("Amount", pair.element.amount), innerRadius: .ratio(0.62), angularInset: 2)
-                .foregroundStyle(Mono.shade(pair.offset, of: totals.count))
+                .foregroundStyle(categories.named(pair.element.name)?.color ?? Color(.systemGray))
                 .cornerRadius(4)
         }
     }
@@ -121,7 +102,7 @@ struct CategoryTotalRow: View {
                     .foregroundStyle(Theme.secondaryText)
                     .frame(width: 36, alignment: .trailing)
             }
-            ShareBar(fraction: fraction, shade: Mono.shade(rank, of: count))
+            ShareBar(fraction: fraction, shade: categories.named(item.name)?.color ?? Color(.systemGray))
                 .padding(.leading, 40)
         }
         .padding(.vertical, 2)
@@ -202,7 +183,7 @@ struct InsightsView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 30)
             }
-            .background(Color.black)
+            .background(Color(.systemGroupedBackground))
             .navigationTitle("Insights")
         }
     }
@@ -213,10 +194,9 @@ struct InsightsView: View {
         VStack(spacing: 12) {
             PeriodNavigator(period: $period, offset: $offset)
             Toggle("Include trip spending", isOn: $includeTrips)
-                    .tint(Theme.pop)
                 .font(.subheadline)
         }
-        .glassCard()
+        .card()
     }
 
     private var totalCard: some View {
@@ -230,12 +210,12 @@ struct InsightsView: View {
             if !buckets.isEmpty {
                 Chart(buckets) { b in
                     BarMark(x: .value("Date", b.date, unit: bucketUnit), y: .value("Spent", b.amount))
-                        .foregroundStyle(Color.white.opacity(0.85))
+                        .foregroundStyle(Theme.accent)
                         .cornerRadius(3)
                 }
                 .chartYAxis {
                     AxisMarks(position: .leading) { _ in
-                        AxisGridLine().foregroundStyle(Color.white.opacity(0.08))
+                        AxisGridLine()
                         AxisValueLabel().foregroundStyle(Theme.secondaryText)
                     }
                 }
@@ -248,7 +228,7 @@ struct InsightsView: View {
                 .padding(.top, 10)
             }
         }
-        .glassCard()
+        .card()
     }
 
     private var moneyInOutCard: some View {
@@ -270,17 +250,18 @@ struct InsightsView: View {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("Net").font(.caption).foregroundStyle(Theme.secondaryText)
                     Text((net >= 0 ? "+" : "−") + abs(net).inr).font(.title3.bold()).monospacedDigit()
+                        .foregroundStyle(net >= 0 ? Theme.moneyIn : Theme.warning)
                 }
             }
             if !incomeTotals.isEmpty {
-                Divider().overlay(Color.white.opacity(0.1))
+                Divider()
                 ForEach(Array(incomeTotals.enumerated()), id: \.element.id) { pair in
                     CategoryTotalRow(item: pair.element, categories: categories, grandTotal: received,
                                      rank: pair.offset, count: incomeTotals.count)
                 }
             }
         }
-        .glassCard()
+        .card()
     }
 
     private var categoryCard: some View {
@@ -309,7 +290,7 @@ struct InsightsView: View {
                                  rank: pair.offset, count: totals.count)
             }
         }
-        .glassCard()
+        .card()
     }
 
     private var payeesCard: some View {
@@ -324,7 +305,7 @@ struct InsightsView: View {
                 }
             }
         }
-        .glassCard()
+        .card()
     }
 
     private var methodCard: some View {
@@ -341,6 +322,6 @@ struct InsightsView: View {
                 }
             }
         }
-        .glassCard()
+        .card()
     }
 }

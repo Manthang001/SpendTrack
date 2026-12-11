@@ -3,6 +3,7 @@ import SwiftData
 
 struct SettingsView: View {
     @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
     @Query(sort: \Expense.date) private var expenses: [Expense]
     @Query(sort: \SpendCategory.sortOrder) private var categories: [SpendCategory]
     @State private var exportURL: URL?
@@ -45,6 +46,11 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
         }
     }
 }
@@ -268,6 +274,17 @@ struct NewCategoryView: View {
                         }
                     }
                 }
+                if parentName == nil {
+                    Section("Colour") {
+                        HStack {
+                            ForEach(colors, id: \.self) { c in
+                                Circle().fill(Color(hex: c)).frame(width: 26, height: 26)
+                                    .overlay(Circle().stroke(Color.primary, lineWidth: colorHex == c ? 2 : 0))
+                                    .onTapGesture { colorHex = c }
+                            }
+                        }
+                    }
+                }
             }
             .navigationTitle(parentName.map { "New in \($0)" } ?? (isIncome ? "New Income Category" : "New Category"))
             .navigationBarTitleDisplayMode(.inline)
@@ -386,7 +403,7 @@ struct AutomationGuideView: View {
     private func step(_ n: Int, _ text: LocalizedStringKey) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Text("\(n)").font(.headline).frame(width: 26, height: 26)
-                .background(Theme.tile, in: Circle())
+                .background(Theme.accent.opacity(0.15), in: Circle())
             Text(text)
         }
         .padding(.vertical, 2)

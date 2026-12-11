@@ -96,9 +96,9 @@ struct CategoryIcon: View {
     var body: some View {
         Image(systemName: category?.icon ?? "questionmark")
             .font(.system(size: size * 0.42, weight: .regular))
-            .foregroundStyle(category == nil ? Theme.secondaryText : Color.white)
+            .foregroundStyle(.white)
             .frame(width: size, height: size)
-            .background(Theme.tile, in: Circle())
+            .background(category?.color ?? Color(.systemGray), in: RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
     }
 }
 
@@ -120,9 +120,9 @@ struct ExpenseRow: View {
             if expense.isSettlement {
                 Image(systemName: "arrow.uturn.left")
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Theme.moneyIn)
+                    .foregroundStyle(.white)
                     .frame(width: 36, height: 36)
-                    .background(Theme.tile, in: Circle())
+                    .background(Color.green, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             } else {
                 CategoryIcon(category: cat)
             }
@@ -131,7 +131,7 @@ struct ExpenseRow: View {
                 HStack(spacing: 4) {
                     Image(systemName: expense.method.icon)
                     Text(categoryLabel)
-                        .foregroundStyle(expense.isPending ? Color.white : Theme.secondaryText)
+                        .foregroundStyle(expense.isPending ? Color.orange : Theme.secondaryText)
                         .fontWeight(expense.isPending ? .semibold : .regular)
                     if let trip = expense.trip {
                         Text("· \(trip.name)").lineLimit(1)
@@ -142,12 +142,18 @@ struct ExpenseRow: View {
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
-                Text(expense.isIncome ? "+\(expense.amount.inr)" : expense.amount.inr)
-                    .font(.body.monospacedDigit().weight(.semibold))
-                    .foregroundStyle(expense.isIncome ? Theme.moneyIn : Color.white)
+                if expense.isIncome {
+                    Text("+\(expense.amount.inr)")
+                        .font(.body.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(Theme.moneyIn)
+                } else {
+                    // For split payments, your share is the main number; the full bill goes underneath.
+                    Text(expense.myShare.inr)
+                        .font(.body.monospacedDigit().weight(.semibold))
+                }
                 if !expense.splits.isEmpty {
-                    Text("yours \(expense.myShare.inr)")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Text("of \(expense.amount.inr)")
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 } else {
                     Text(expense.date.formatted(.dateTime.hour().minute()))
                         .font(.caption).foregroundStyle(.secondary)
@@ -194,10 +200,7 @@ struct CategoryGrid: View {
                         selection = cat.name
                     } label: {
                         VStack(spacing: 6) {
-                            Image(systemName: cat.icon)
-                                .font(.system(size: 20))
-                                .foregroundStyle(.white)
-                                .frame(height: 30)
+                            CategoryIcon(category: cat, size: 32)
                             Text(cat.name)
                                 .font(.caption2)
                                 .multilineTextAlignment(.center)
@@ -209,7 +212,7 @@ struct CategoryGrid: View {
                         .background(selected ? Theme.tileSelected : Theme.tile,
                                     in: RoundedRectangle(cornerRadius: 12))
                         .overlay(RoundedRectangle(cornerRadius: 12)
-                            .stroke(selected ? Color.white : .clear, lineWidth: 1.5))
+                            .stroke(selected ? Theme.accent : .clear, lineWidth: 2))
                     }
                     .buttonStyle(.plain)
                 }
@@ -230,8 +233,8 @@ struct CategoryGrid: View {
                                         Label(sub.name, systemImage: sub.icon)
                                             .font(.caption)
                                             .padding(.horizontal, 10).padding(.vertical, 7)
-                                            .background(on ? Color.white : Theme.tile, in: Capsule())
-                                            .foregroundStyle(on ? Color.black : Color.white)
+                                            .background(on ? Theme.accent : Theme.tile, in: Capsule())
+                                            .foregroundStyle(on ? Color.white : Color.primary)
                                     }
                                     .buttonStyle(.plain)
                                 }

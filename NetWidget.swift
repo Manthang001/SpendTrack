@@ -41,14 +41,14 @@ struct NetWidgetView: View {
             Text(entry.date.formatted(.dateTime.month(.wide)).uppercased())
                 .font(.system(size: 11, weight: .semibold))
                 .kerning(0.8)
-                .foregroundStyle(.white.opacity(0.55))
+                .foregroundStyle(.secondary)
 
             Spacer(minLength: 6)
 
             if entry.snapshot == nil {
                 Text("Open SpendTrack once to show this month's numbers.")
                     .font(.caption)
-                    .foregroundStyle(.white.opacity(0.7))
+                    .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
             } else {
                 line(label: "In", sign: "", value: totals.received)
@@ -56,14 +56,14 @@ struct NetWidgetView: View {
                     .padding(.top, 3)
 
                 Rectangle()
-                    .fill(.white)
+                    .fill(.primary)
                     .frame(height: 1.5)
                     .padding(.vertical, 6)
 
                 HStack(alignment: .firstTextBaseline) {
                     Text("Net")
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.55))
+                        .foregroundStyle(.secondary)
                     Spacer(minLength: 4)
                     Text((net < 0 ? "−" : "") + WidgetSnapshot.rupees(abs(net)))
                         .font(.system(size: 22, weight: .bold, design: .rounded))
@@ -73,15 +73,14 @@ struct NetWidgetView: View {
                 }
             }
         }
-        .foregroundStyle(.white)
-        .containerBackground(for: .widget) { Color.black }
+        .containerBackground(for: .widget) { Color(.systemBackground) }
     }
 
     private func line(label: String, sign: String, value: Double) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(label)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.white.opacity(0.55))
+                .foregroundStyle(.secondary)
             Spacer(minLength: 4)
             Text(sign.isEmpty ? WidgetSnapshot.rupees(value) : "\(sign) \(WidgetSnapshot.rupees(value))")
                 .font(.system(size: 15, weight: .semibold, design: .rounded))

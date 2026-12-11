@@ -88,7 +88,7 @@ struct SplitEditorSection: View {
                                     .font(.caption)
                                     .padding(.horizontal, 10).padding(.vertical, 6)
                                     .background(Theme.tile, in: Capsule())
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(Color.primary)
                             }
                             .buttonStyle(.plain)
                         }
@@ -157,7 +157,7 @@ struct RepaymentPicker: View {
                 } label: {
                     HStack {
                         Image(systemName: selected.contains(share.uid) ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(selected.contains(share.uid) ? Color.white : Theme.secondaryText)
+                            .foregroundStyle(selected.contains(share.uid) ? Theme.accent : Theme.secondaryText)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(share.personName).foregroundStyle(.primary)
                             if let e = share.expense {
@@ -214,6 +214,14 @@ struct SplitsView: View {
         return result.sorted { $0.total > $1.total }
     }
 
+    /// Shares waiting for the "Cash or UPI?" answer.
+    private struct PayBack: Identifiable {
+        let id = UUID()
+        let shares: [SplitShare]
+        let title: String
+    }
+    @State private var payBack: PayBack?
+
     private var recentSettled: [SplitShare] {
         Array(settled.sorted { ($0.settledAt ?? .distantPast) > ($1.settledAt ?? .distantPast) }.prefix(30))
     }
@@ -227,7 +235,7 @@ struct SplitsView: View {
                         .font(.system(size: 34, weight: .bold, design: .rounded))
                 }
             } footer: {
-                Text("When a friend pays you back by UPI, the “money received” SMS lets you pick which split it settles. For cash, swipe a row or use “Paid back in cash”.")
+                Text("When a friend pays you back by UPI, the “money received” SMS lets you pick which split it settles. Otherwise, swipe a row or tap “Paid back” and choose Cash or UPI.")
             }
 
             if groups.isEmpty {
@@ -250,14 +258,18 @@ struct SplitsView: View {
                             Text(share.amount.inr).monospacedDigit()
                         }
                         .swipeActions {
-                            Button("Paid back") { ExpenseService.settleManually([share], context: context) }
-                                .tint(Theme.pop)
+                            Button("Paid back") {
+                                payBack = PayBack(shares: [share],
+                                                  title: "How did \(share.personName) pay back \(share.amount.inr)?")
+                            }
+                            .tint(.green)
                         }
                     }
                     Button {
-                        ExpenseService.settleManually(group.shares, context: context)
+                        payBack = PayBack(shares: group.shares,
+                                          title: "How did \(group.name) pay back \(group.total.inr)?")
                     } label: {
-                        Label("Paid back in cash (all \(group.total.inr))", systemImage: "banknote")
+                        Label("Paid back (all \(group.total.inr))", systemImage: "checkmark.circle")
                     }
                 } header: {
                     HStack {
@@ -274,7 +286,7 @@ struct SplitsView: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(share.personName)
-                                Text("\(share.expense?.displayPayee ?? "Payment") · \(share.settlement == nil ? "cash" : "UPI")")
+                                Text("\(share.expense?.displayPayee ?? "Payment") · \(share.settledVia ?? (share.settlement == nil ? "Cash" : "UPI"))")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -288,5 +300,15 @@ struct SplitsView: View {
             }
         }
         .navigationTitle("Splits")
+        .confirmationDialog(payBack?.title ?? "Paid back",
+                            isPresented: Binding(get: { payBack != nil }, set: { if !$0 { payBack = nil } }),
+                            titleVisibility: .visible,
+                            presenting: payBack) { request in
+            Button("Cash") { ExpenseService.settleManually(request.shares, via: "Cash", context: context) }
+            Button("UPI") { ExpenseService.settleManually(request.shares, via: "UPI", context: context) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("If the UPI money is already logged as “Money received”, you can instead open it from Home and link it to this split.")
+        }
     }
 }

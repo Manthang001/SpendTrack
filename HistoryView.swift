@@ -80,14 +80,14 @@ struct SliceRow: View {
         let received = items.reduce(0) { $0 + $1.income }
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).foregroundStyle(items.isEmpty ? Theme.secondaryText : Color.white)
+                Text(title).foregroundStyle(items.isEmpty ? Theme.secondaryText : Color.primary)
                 Text(items.isEmpty ? "No payments" : "\(items.count) transaction\(items.count == 1 ? "" : "s")")
                     .font(.caption).foregroundStyle(Theme.secondaryText)
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
                 Text(spent.inr).monospacedDigit()
-                    .foregroundStyle(items.isEmpty ? Theme.secondaryText : Color.white)
+                    .foregroundStyle(items.isEmpty ? Theme.secondaryText : Color.primary)
                 if received > 0 {
                     Text("+" + received.inr).font(.caption.monospacedDigit()).foregroundStyle(Theme.moneyIn)
                 }

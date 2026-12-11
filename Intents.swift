@@ -64,8 +64,7 @@ struct AddCashExpenseIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         Router.shared.tab = .home
-        Router.shared.addMethod = .upi
-        Router.shared.showAddExpense = true
+        Router.shared.startAdding(.upi)
         return .result()
     }
 }
@@ -79,8 +78,7 @@ struct AddCashPaymentIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         Router.shared.tab = .home
-        Router.shared.addMethod = .cash
-        Router.shared.showAddExpense = true
+        Router.shared.startAdding(.cash)
         return .result()
     }
 }

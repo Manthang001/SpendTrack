@@ -69,7 +69,8 @@ enum SMSParser {
                     "rs", "inr", "ref", "neft", "imps", "linked"]
         for p in patterns {
             for candidate in matches(p, in: text) {
-                let name = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+                // Collapse double spaces ("CHANDAN  GUPTA" in SBI messages).
+                let name = candidate.split(whereSeparator: \.isWhitespace).joined(separator: " ")
                 let l = name.lowercased()
                 if name.contains("@") || junk.contains(where: { l.hasPrefix($0) }) || name.count < 2 { continue }
                 return name.capitalized
@@ -100,7 +101,8 @@ enum SMSParser {
         let junk = ["vpa", "a/c", "ac ", "acct", "account", "your", "you", "upi", "bank", "mobile", "beneficiary"]
         for p in patterns {
             for candidate in matches(p, in: text) {
-                let name = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+                // Collapse double spaces ("CHANDAN  GUPTA" in SBI messages).
+                let name = candidate.split(whereSeparator: \.isWhitespace).joined(separator: " ")
                 let l = name.lowercased()
                 if name.contains("@") || junk.contains(where: { l.hasPrefix($0) }) { continue }
                 if name.count < 2 { continue }

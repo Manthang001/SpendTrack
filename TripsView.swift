@@ -10,41 +10,60 @@ struct TripsView: View {
     var body: some View {
         NavigationStack {
             List {
-                if trips.isEmpty {
-                    ContentUnavailableView("No trips yet", systemImage: "airplane",
-                                           description: Text("Start a trip and every payment you make until you end it is counted towards that trip."))
+                // Trip mode: start one here, or see / end the active one.
+                Section {
+                    if let active = trips.first(where: { $0.isActive }) {
+                        NavigationLink {
+                            TripDetailView(trip: active)
+                        } label: {
+                            ActiveTripBanner(trip: active)
+                        }
+                        Button("End trip", role: .destructive) {
+                            ExpenseService.end(active, context: context)
+                        }
+                    } else {
+                        Button {
+                            showNew = true
+                        } label: {
+                            Label("Start a trip", systemImage: "airplane.departure")
+                        }
+                    }
+                } footer: {
+                    Text("While a trip is active, every payment (UPI or cash) is added to it automatically.")
                 }
-                ForEach(trips) { trip in
-                    NavigationLink {
-                        TripDetailView(trip: trip)
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
+
+                if !trips.isEmpty {
+                    Section("All trips") {
+                        ForEach(trips) { trip in
+                            NavigationLink {
+                                TripDetailView(trip: trip)
+                            } label: {
                                 HStack {
-                                    Text(trip.name).font(.headline)
-                                    if trip.isActive {
-                                        Text("ACTIVE").font(.caption2.bold())
-                                            .padding(.horizontal, 6).padding(.vertical, 2)
-                                            .background(Theme.pop, in: Capsule())
-                                            .foregroundStyle(.white)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack {
+                                            Text(trip.name).font(.headline)
+                                            if trip.isActive {
+                                                Text("ACTIVE").font(.caption2.bold())
+                                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                                    .background(Theme.accent, in: Capsule())
+                                                    .foregroundStyle(.white)
+                                            }
+                                        }
+                                        Text(trip.dateRangeText).font(.caption).foregroundStyle(.secondary)
                                     }
+                                    Spacer()
+                                    Text(trip.total.inr).font(.body.monospacedDigit())
                                 }
-                                Text(trip.dateRangeText).font(.caption).foregroundStyle(.secondary)
                             }
-                            Spacer()
-                            Text(trip.total.inr).font(.body.monospacedDigit())
+                        }
+                        .onDelete { idx in
+                            for i in idx { context.delete(trips[i]) }
+                            try? context.save()
                         }
                     }
                 }
-                .onDelete { idx in
-                    for i in idx { context.delete(trips[i]) }
-                    try? context.save()
-                }
             }
             .navigationTitle("Trips")
-            .toolbar {
-                Button { showNew = true } label: { Image(systemName: "plus") }
-            }
             .sheet(isPresented: $showNew) { TripEditor(trip: nil) }
         }
     }
@@ -77,7 +96,7 @@ struct TripDetailView: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                     if let budget = trip.budget, budget > 0 {
                         ProgressView(value: min(trip.total, budget), total: budget)
-                            .tint(.white)
+                            .tint(trip.total > budget ? Theme.warning : Theme.accent)
                         Text(trip.total > budget ? "Over budget by \((trip.total - budget).inr)"
                                                  : "\((budget - trip.total).inr) left of \(budget.inr)")
                             .font(.caption).foregroundStyle(.secondary)
@@ -139,7 +158,6 @@ struct TripEditor: View {
                 TextField("Trip name (e.g. Goa Dec '26)", text: $name)
                 DatePicker("Starts", selection: $start, displayedComponents: .date)
                 Toggle("Has an end date", isOn: $hasEnd)
-                    .tint(Theme.pop)
                 if hasEnd {
                     DatePicker("Ends", selection: $end, in: start..., displayedComponents: .date)
                 }
@@ -151,10 +169,8 @@ struct TripEditor: View {
                 }
                 if trip == nil && !hasEnd {
                     Toggle("Make active now", isOn: $makeActive)
-                    .tint(Theme.pop)
                 }
                 Toggle("Add payments already made in these dates", isOn: $assignExisting)
-                    .tint(Theme.pop)
             }
             .navigationTitle(trip == nil ? "New Trip" : "Edit Trip")
             .navigationBarTitleDisplayMode(.inline)

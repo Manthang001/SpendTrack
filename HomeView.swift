@@ -11,15 +11,12 @@ struct HomeView: View {
     @Query(filter: #Predicate<SplitShare> { !$0.isSettled }) private var openShares: [SplitShare]
 
     @State private var editing: Expense?
-    @State private var newMethod: PaymentMethod?
-    @State private var showNewTrip = false
-    @State private var showNewIncome = false
 
     private var pending: [Expense] { expenses.filter(\.isPending) }
 
     private func total(_ period: Period) -> Double {
         guard let iv = period.interval(offset: 0) else { return 0 }
-        return expenses.filter { iv.contains($0.date) }.reduce(0) { $0 + $1.spend }
+        return expenses.filter { iv.holds($0.date) }.reduce(0) { $0 + $1.spend }
     }
 
     private var today: Double {
@@ -28,43 +25,16 @@ struct HomeView: View {
 
     private var receivedThisMonth: Double {
         guard let iv = Period.month.interval(offset: 0) else { return 0 }
-        return expenses.filter { iv.contains($0.date) }.reduce(0) { $0 + $1.income }
+        return expenses.filter { iv.holds($0.date) }.reduce(0) { $0 + $1.income }
     }
 
     private var owedToMe: Double { openShares.reduce(0) { $0 + $1.amount } }
-
-    private var addMenu: some View {
-        Menu {
-            Button { newMethod = .cash } label: { Label("Cash payment", systemImage: "banknote") }
-            Button { newMethod = .upi } label: { Label("UPI payment (manual)", systemImage: "qrcode") }
-            Button { newMethod = .card } label: { Label("Card payment", systemImage: "creditcard") }
-            Divider()
-            Button { showNewIncome = true } label: { Label("Money received", systemImage: "arrow.down.circle") }
-        } label: {
-            Image(systemName: "plus.app")
-                .font(.system(size: 26, weight: .regular))
-                .foregroundStyle(.white)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-    }
 
     var body: some View {
         NavigationStack {
             List {
                 // Totals
                 Section {
-                    // Instagram-style header: bold name on the left, + on the right, no bar behind it.
-                    HStack {
-                        Text("SpendTrack")
-                            .font(.system(size: 30, weight: .bold, design: .rounded))
-                        Spacer()
-                        addMenu
-                    }
-                    .listRowInsets(EdgeInsets(top: 4, leading: 2, bottom: 12, trailing: 2))
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-
                     HStack(spacing: 10) {
                         StatCard(title: "Today", value: today)
                         StatCard(title: "This week", value: total(.week))
@@ -78,9 +48,9 @@ struct HomeView: View {
                 Section {
                     HStack {
                         Label("Received this month", systemImage: "arrow.down.circle")
-                            .foregroundStyle(Theme.moneyIn)
                         Spacer()
                         Text(receivedThisMonth.inr).monospacedDigit()
+                            .foregroundStyle(receivedThisMonth > 0 ? Theme.moneyIn : Theme.secondaryText)
                     }
                     HStack {
                         Label("Net this month", systemImage: "plusminus.circle")
@@ -97,36 +67,21 @@ struct HomeView: View {
                             Label("Friends owe you", systemImage: "person.2")
                             Spacer()
                             Text(owedToMe.inr).monospacedDigit()
-                                .foregroundStyle(owedToMe > 0 ? Color.white : Theme.secondaryText)
+                                .foregroundStyle(owedToMe > 0 ? Color.primary : Theme.secondaryText)
                         }
                     }
                 } footer: {
                     Text("Spending totals count only your share of split payments.")
                 }
 
-                // Trip
-                Section {
-                    if let trip = activeTrips.first {
+                // Active trip only (starting a trip lives on the Trips tab)
+                if let trip = activeTrips.first {
+                    Section("Current trip") {
                         NavigationLink {
                             TripDetailView(trip: trip)
                         } label: {
                             ActiveTripBanner(trip: trip)
                         }
-                        Button("End trip", role: .destructive) {
-                            ExpenseService.end(trip, context: context)
-                        }
-                    } else {
-                        Button {
-                            showNewTrip = true
-                        } label: {
-                            Label("Start a trip", systemImage: "airplane.departure")
-                        }
-                    }
-                } header: {
-                    Text("Trip mode")
-                } footer: {
-                    if activeTrips.isEmpty {
-                        Text("While a trip is active, every payment (UPI or cash) is added to it automatically.")
                     }
                 }
 
@@ -149,7 +104,7 @@ struct HomeView: View {
                     if expenses.isEmpty {
                         ContentUnavailableView("No payments yet",
                                                systemImage: "indianrupeesign.circle",
-                                               description: Text("Set up the Shortcuts automation in Settings, or tap + to add one."))
+                                               description: Text("Set up the Shortcuts automation in Settings, or tap + below to add one."))
                     }
                     ForEach(expenses.prefix(5)) { e in
                         Button { editing = e } label: {
@@ -174,18 +129,21 @@ struct HomeView: View {
                     }
                 }
             }
-            .toolbar(.hidden, for: .navigationBar)
+            // Standard large title, same position as other Apple apps (e.g. Fitness "Summary").
+            .navigationTitle("SpendTrack")
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        router.showSettings = true
+                    } label: {
+                        Image(systemName: "gearshape")
+                    }
+                    .accessibilityLabel("Settings")
+                }
+            }
             .sheet(item: $editing) { e in
                 ExpenseEditor(expense: e)
-            }
-            .sheet(item: $newMethod) { m in
-                ExpenseEditor(expense: nil, defaultMethod: m)
-            }
-            .sheet(isPresented: $showNewTrip) {
-                TripEditor(trip: nil)
-            }
-            .sheet(isPresented: $showNewIncome) {
-                ExpenseEditor(expense: nil, defaultMethod: .upi, defaultKind: .income)
             }
         }
     }
@@ -205,8 +163,7 @@ struct StatCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(Color(hex: "#1C1C1C"), in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.stroke, lineWidth: 0.5))
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
     }
 }
 
@@ -225,7 +182,7 @@ struct ActiveTripBanner: View {
                 .font(.caption).foregroundStyle(.secondary)
             if let budget = trip.budget, budget > 0 {
                 ProgressView(value: min(trip.total, budget), total: budget)
-                    .tint(.white)
+                    .tint(trip.total > budget ? Theme.warning : Theme.accent)
                 Text("\(trip.total.inr) of \(budget.inr) budget")
                     .font(.caption2).foregroundStyle(.secondary)
             }

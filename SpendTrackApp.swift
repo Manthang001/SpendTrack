@@ -23,8 +23,7 @@ struct SpendTrackApp: App {
         WindowGroup {
             ContentView()
                 .environment(Router.shared)
-                .preferredColorScheme(.dark)   // always the black theme
-                .tint(.white)
+                .tint(Theme.accent)
         }
         .modelContainer(DataStore.container)
     }
