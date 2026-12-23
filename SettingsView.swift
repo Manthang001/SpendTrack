@@ -7,6 +7,7 @@ struct SettingsView: View {
     @Query(sort: \Expense.date) private var expenses: [Expense]
     @Query(sort: \SpendCategory.sortOrder) private var categories: [SpendCategory]
     @State private var exportURL: URL?
+    @State private var widgetStatus = WidgetSnapshot.status
 
     var body: some View {
         NavigationStack {
@@ -30,6 +31,23 @@ struct SettingsView: View {
                     NavigationLink { PayeeRulesView() } label: {
                         Label("Saved payees", systemImage: "person.crop.circle.badge.checkmark")
                     }
+                }
+
+                Section {
+                    Button {
+                        WidgetSync.update(context: context)
+                        widgetStatus = WidgetSnapshot.status
+                    } label: {
+                        Label("Refresh widget now", systemImage: "arrow.clockwise")
+                    }
+                    Text(widgetStatus)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                } header: {
+                    Text("Widget")
+                } footer: {
+                    Text("If this says “No shared folder”, take a screenshot of it and send it to Claude.")
                 }
 
                 Section("Data") {

@@ -16,30 +16,64 @@ struct WidgetSnapshot: Codable {
                                        monthStart: Calendar.current.dateInterval(of: .month, for: .now)?.start ?? .now,
                                        updated: .now)
 
-    /// SideStore/AltStore rename app groups when they sign the app and list the real names
-    /// under "ALTAppGroups" in Info.plist, so check those first, then the original name.
-    private static var candidateGroups: [String] {
+    /// Every place the real app group name can be found. SideStore/AltStore rename the group when they
+    /// sign the app (e.g. adding your team ID), so the original name usually doesn't work on its own.
+    ///  1. "ALTAppGroups" in Info.plist (set by AltStore/SideStore)
+    ///  2. the provisioning profile inside the app (lists the groups the signature actually allows)
+    ///  3. the same two from the main app when running inside the widget
+    ///  4. the original name
+    static var candidateGroups: [String] {
         var groups: [String] = []
-        func add(_ bundle: Bundle?) {
-            if let list = bundle?.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] { groups += list }
+        func add(_ list: [String]) {
+            for g in list where !groups.contains(g) { groups.append(g) }
         }
-        add(.main)
+        func addAll(from bundleURL: URL) {
+            if let list = Bundle(url: bundleURL)?.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] { add(list) }
+            add(groupsInProvisioningProfile(of: bundleURL))
+        }
         let url = Bundle.main.bundleURL
+        addAll(from: url)
         if url.pathExtension == "appex" {
             // Inside the widget: also look at the main app (…/SpendTrack.app/PlugIns/X.appex).
-            add(Bundle(url: url.deletingLastPathComponent().deletingLastPathComponent()))
+            addAll(from: url.deletingLastPathComponent().deletingLastPathComponent())
         }
-        groups.append(baseGroup)
+        add([baseGroup])
         return groups
     }
 
+    /// Reads the app groups listed in a bundle's embedded.mobileprovision (a signed file with a plist inside).
+    static func groupsInProvisioningProfile(of bundleURL: URL) -> [String] {
+        let url = bundleURL.appendingPathComponent("embedded.mobileprovision")
+        guard let data = try? Data(contentsOf: url),
+              let start = data.range(of: Data("<?xml".utf8)),
+              let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.endIndex) else { return [] }
+        let plistData = data.subdata(in: start.lowerBound..<end.upperBound)
+        guard let plist = try? PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any],
+              let entitlements = plist["Entitlements"] as? [String: Any],
+              let groups = entitlements["com.apple.security.application-groups"] as? [String] else { return [] }
+        return groups.filter { !$0.contains("*") }
+    }
+
+    /// The first group this app (or widget) can actually open.
+    static var workingGroup: String? {
+        candidateGroups.first { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) != nil }
+    }
+
     private static var fileURL: URL? {
-        for group in candidateGroups {
-            if let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) {
-                return dir.appendingPathComponent(fileName)
-            }
+        guard let group = workingGroup,
+              let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else { return nil }
+        return dir.appendingPathComponent(fileName)
+    }
+
+    /// Short explanation for the Settings screen and the widget when something's wrong.
+    static var status: String {
+        guard let group = workingGroup else {
+            return "No shared folder. Tried: " + candidateGroups.joined(separator: ", ")
         }
-        return nil
+        guard let url = fileURL, FileManager.default.fileExists(atPath: url.path) else {
+            return "Shared folder OK (\(group)), no numbers saved yet"
+        }
+        return "Working (\(group))"
     }
 
     static func load() -> WidgetSnapshot? {

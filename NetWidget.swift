@@ -46,7 +46,9 @@ struct NetWidgetView: View {
             Spacer(minLength: 6)
 
             if entry.snapshot == nil {
-                Text("Open SpendTrack once to show this month's numbers.")
+                Text(WidgetSnapshot.workingGroup == nil
+                     ? "Can't reach SpendTrack's data. See Settings → Widget in the app."
+                     : "Open SpendTrack once to show this month's numbers.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)

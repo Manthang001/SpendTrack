@@ -6,20 +6,22 @@ import WidgetKit
 @MainActor
 enum WidgetSync {
     /// Writes this month's received / spent totals for the widget and asks iOS to redraw it.
-    static func publish(received: Double, spent: Double) {
+    @discardableResult
+    static func publish(received: Double, spent: Double) -> Bool {
         let monthStart = Calendar.current.dateInterval(of: .month, for: .now)?.start ?? .now
         let snapshot = WidgetSnapshot(received: received, spent: spent, monthStart: monthStart, updated: .now)
-        if snapshot.save() {
-            WidgetCenter.shared.reloadAllTimelines()
-        }
+        guard snapshot.save() else { return false }
+        WidgetCenter.shared.reloadAllTimelines()
+        return true
     }
 
     /// Same, working the totals out from the database (used by the background Shortcuts action).
-    static func update(context: ModelContext) {
-        guard let month = Period.month.interval(offset: 0) else { return }
+    @discardableResult
+    static func update(context: ModelContext) -> Bool {
+        guard let month = Period.month.interval(offset: 0) else { return false }
         let all = (try? context.fetch(FetchDescriptor<Expense>())) ?? []
         let inMonth = all.filter { month.holds($0.date) }
-        publish(received: inMonth.reduce(0) { $0 + $1.income },
-                spent: inMonth.reduce(0) { $0 + $1.spend })
+        return publish(received: inMonth.reduce(0) { $0 + $1.income },
+                       spent: inMonth.reduce(0) { $0 + $1.spend })
     }
 }
