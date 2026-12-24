@@ -121,7 +121,7 @@ enum ExpenseService {
             accountLast4: account?.last4 ?? parsed.accountLast4,
             rawMessage: message,
             // Trips only collect spending, not money received.
-            trip: parsed.isDebit ? trip(for: .now, context: context) : nil,
+            trip: parsed.isDebit ? trip(for: .now, context: context) : nil,   // swaps/income never join a trip
             kind: parsed.isDebit ? .expense : .income
         )
 
@@ -153,11 +153,62 @@ enum ExpenseService {
 
     /// The trip a payment made at `date` belongs to: the active trip, or any trip whose dates cover it.
     static func trip(for date: Date, context: ModelContext) -> Trip? {
+        closeFinishedOutings(context: context)
+        let cal = Calendar.current
         let trips = (try? context.fetch(FetchDescriptor<Trip>())) ?? []
-        if let active = trips.first(where: { $0.isActive && date >= Calendar.current.startOfDay(for: $0.startDate) }) {
+        if let active = trips.first(where: { t in
+            guard t.isActive, date >= cal.startOfDay(for: t.startDate) else { return false }
+            // An outing only covers the day it started.
+            return !t.isOuting || cal.isDate(date, inSameDayAs: t.startDate)
+        }) {
             return active
         }
         return trips.first { $0.endDate != nil && $0.contains(date) }
+    }
+
+    /// Outings last one day: an outing still "active" from an earlier day is closed at the end of that day.
+    static func closeFinishedOutings(context: ModelContext) {
+        let cal = Calendar.current
+        let all = (try? context.fetch(FetchDescriptor<Trip>(predicate: #Predicate { $0.isActive }))) ?? []
+        var changed = false
+        for t in all where t.isOuting && !cal.isDateInToday(t.startDate) {
+            t.isActive = false
+            t.endDate = t.startDate   // contains() treats the end date as the whole day
+            changed = true
+        }
+        if changed { try? context.save() }
+    }
+
+    /// Starts a one-day outing right now (ends any other active trip/outing).
+    @discardableResult
+    static func startOuting(name: String, companions: [String], budget: Double?, context: ModelContext) -> Trip {
+        let title = name.trimmingCharacters(in: .whitespaces).isEmpty
+            ? "Outing · " + Date.now.formatted(.dateTime.day().month(.abbreviated))
+            : name.trimmingCharacters(in: .whitespaces)
+        let outing = Trip(name: title, startDate: .now, budget: budget, isOuting: true, companions: companions)
+        context.insert(outing)
+        setActive(outing, context: context)
+        return outing
+    }
+
+    /// Splits every payment in a trip/outing that isn't split yet equally between you and the companions.
+    /// Returns how many payments were split.
+    @discardableResult
+    static func splitEqually(_ trip: Trip, context: ModelContext) -> Int {
+        let people = trip.companions.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        guard !people.isEmpty else { return 0 }
+        var count = 0
+        for e in trip.payments where e.splits.isEmpty {
+            let each = (e.amount / Double(people.count + 1) * 100).rounded() / 100
+            for name in people {
+                let share = SplitShare(personName: name, amount: each)
+                context.insert(share)
+                share.expense = e
+            }
+            count += 1
+        }
+        try? context.save()
+        return count
     }
 
     static func activeTrip(context: ModelContext) -> Trip? {
@@ -292,9 +343,10 @@ enum ExpenseService {
                 let amt = String(format: "%.2f", share.amount)
                 return share.isSettled ? "\(share.personName) \(amt) (paid)" : "\(share.personName) \(amt)"
             }.joined(separator: "; ")
-            let type = e.isIncome ? (e.isSettlement ? "Repayment" : "Received") : "Spent"
+            let type = e.isTransfer ? (e.method == .cash ? "UPI to Cash" : "Cash to UPI")
+                : e.isIncome ? (e.isSettlement ? "Repayment" : "Received") : "Spent"
             out += [f.string(from: e.date), type, String(format: "%.2f", e.amount),
-                    e.isIncome ? "" : String(format: "%.2f", e.myShare), esc(splitWith),
+                    e.kind == .expense ? String(format: "%.2f", e.myShare) : "", esc(splitWith),
                     esc(e.payee), esc(e.payeeVPA ?? ""),
                     esc(categories.broadName(for: e.categoryName)),
                     esc(categories.named(e.categoryName)?.parentName != nil ? (e.categoryName ?? "") : ""), e.methodRaw, esc(e.trip?.name ?? ""),

@@ -9,6 +9,7 @@ struct HomeView: View {
     @Query(filter: #Predicate<Trip> { $0.isActive }) private var activeTrips: [Trip]
 
     @Query(filter: #Predicate<SplitShare> { !$0.isSettled }) private var openShares: [SplitShare]
+    @Query(filter: #Predicate<SplitShare> { $0.isSettled }) private var settledShares: [SplitShare]
 
     @State private var editing: Expense?
 
@@ -30,6 +31,13 @@ struct HomeView: View {
 
     private var owedToMe: Double { openShares.reduce(0) { $0 + $1.amount } }
 
+    /// This month's money in/out of cash vs bank (UPI/card).
+    private var monthFlow: MoneyFlow {
+        guard let iv = Period.month.interval(offset: 0) else { return MoneyFlow() }
+        return MoneyFlow.compute(expenses.filter { iv.holds($0.date) },
+                                 manualRepayments: settledShares.filter { iv.holds($0.settledAt ?? .distantPast) })
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -46,11 +54,17 @@ struct HomeView: View {
 
                 // Money in and splits
                 Section {
-                    HStack {
-                        Label("Received this month", systemImage: "arrow.down.circle")
-                        Spacer()
-                        Text(receivedThisMonth.inr).monospacedDigit()
-                            .foregroundStyle(receivedThisMonth > 0 ? Theme.moneyIn : Theme.secondaryText)
+                    NavigationLink {
+                        if let month = Period.month.interval(offset: 0) {
+                            ReceivedListView(interval: month, title: "Received this month")
+                        }
+                    } label: {
+                        HStack {
+                            Label("Received this month", systemImage: "arrow.down.circle")
+                            Spacer()
+                            Text(receivedThisMonth.inr).monospacedDigit()
+                                .foregroundStyle(receivedThisMonth > 0 ? Theme.moneyIn : Theme.secondaryText)
+                        }
                     }
                     HStack {
                         Label("Net this month", systemImage: "plusminus.circle")
@@ -60,6 +74,7 @@ struct HomeView: View {
                             .monospacedDigit()
                             .foregroundStyle(net >= 0 ? Theme.moneyIn : Theme.warning)
                     }
+                    PocketsRow(flow: monthFlow)
                     NavigationLink {
                         SplitsView()
                     } label: {
@@ -76,7 +91,7 @@ struct HomeView: View {
 
                 // Active trip only (starting a trip lives on the Trips tab)
                 if let trip = activeTrips.first {
-                    Section("Current trip") {
+                    Section("Happening now") {
                         NavigationLink {
                             TripDetailView(trip: trip)
                         } label: {
@@ -169,12 +184,14 @@ struct ActiveTripBanner: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Image(systemName: "airplane")
+                Image(systemName: trip.icon)
                 Text(trip.name).font(.headline)
                 Spacer()
                 Text(trip.total.inr).font(.headline.monospacedDigit())
             }
-            Text("Active since \(trip.startDate.formatted(.dateTime.day().month(.abbreviated))) · \(trip.expenses.count) payments")
+            Text(trip.isOuting
+                 ? "Since \(trip.startDate.formatted(.dateTime.hour().minute())) · \(trip.payments.count) payments"
+                 : "Since \(trip.startDate.formatted(.dateTime.day().month(.abbreviated))) · \(trip.payments.count) payments")
                 .font(.caption).foregroundStyle(.secondary)
             if let budget = trip.budget, budget > 0 {
                 ProgressView(value: min(trip.total, budget), total: budget)
@@ -184,5 +201,75 @@ struct ActiveTripBanner: View {
             }
         }
         .padding(.vertical, 4)
+    }
+}
+
+/// Cash vs UPI/bank for the month: how much each "pocket" gained or lost.
+struct PocketsRow: View {
+    let flow: MoneyFlow
+
+    var body: some View {
+        HStack(spacing: 0) {
+            pocket("Cash", icon: "banknote", net: flow.cashNet)
+            Divider().frame(height: 34).padding(.horizontal, 12)
+            pocket("UPI & bank", icon: "building.columns", net: flow.bankNet)
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func pocket(_ title: String, icon: String, net: Double) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Label(title, systemImage: icon).font(.caption).foregroundStyle(.secondary)
+            Text((net >= 0 ? "+" : "−") + abs(net).inr)
+                .monospacedDigit()
+                .foregroundStyle(net >= 0 ? Theme.moneyIn : Theme.warning)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Everything received in a period (income and friends paying you back), day by day.
+struct ReceivedListView: View {
+    @Environment(\.modelContext) private var context
+    @Query(sort: \Expense.date, order: .reverse) private var expenses: [Expense]
+    @Query(sort: \SpendCategory.sortOrder) private var categories: [SpendCategory]
+    let interval: DateInterval
+    let title: String
+    @State private var editing: Expense?
+
+    private var items: [Expense] { expenses.filter { $0.isIncome && interval.holds($0.date) } }
+    private var income: Double { items.reduce(0) { $0 + $1.income } }
+    private var repaid: Double { items.filter(\.isSettlement).reduce(0) { $0 + $1.amount } }
+
+    var body: some View {
+        List {
+            Section {
+                HStack {
+                    Text("Income").foregroundStyle(.secondary)
+                    Spacer()
+                    Text("+" + income.inr).font(.title3.bold().monospacedDigit()).foregroundStyle(Theme.moneyIn)
+                }
+                if repaid > 0 {
+                    HStack {
+                        Text("Friends paid back").foregroundStyle(.secondary)
+                        Spacer()
+                        Text(repaid.inr).monospacedDigit()
+                    }
+                }
+            } footer: {
+                if repaid > 0 {
+                    Text("Paybacks aren't counted as income, since that money was yours to begin with.")
+                }
+            }
+            DaySections(items: items, categories: categories,
+                        onTap: { editing = $0 },
+                        onDelete: { ExpenseService.delete($0, context: context) })
+            if items.isEmpty {
+                ContentUnavailableView("Nothing received yet", systemImage: "arrow.down.circle")
+            }
+        }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $editing) { ExpenseEditor(expense: $0) }
     }
 }

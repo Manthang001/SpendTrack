@@ -104,7 +104,7 @@ private struct CategorizeForm: View {
 
                 Section {
                     Picker("Type", selection: Binding(get: { kind }, set: { kind = $0; category = nil })) {
-                        ForEach(TxKind.allCases) { Text($0.rawValue).tag($0) }
+                        ForEach(TxKind.paymentKinds) { Text($0.rawValue).tag($0) }
                     }
                 } footer: {
                     Text("Change this if the SMS was read the wrong way round.")
@@ -151,7 +151,11 @@ private struct CategorizeForm: View {
         trip = expense.trip
         category = expense.isSettlement ? nil : expense.categoryName
         shares = DraftShare.from(expense)
-        knownPeople = ExpenseService.knownPeople(context: context)
+        var people = expense.trip?.companions ?? []
+        for p in ExpenseService.knownPeople(context: context) where !people.contains(where: { $0.lowercased() == p.lowercased() }) {
+            people.append(p)
+        }
+        knownPeople = people
         // Shares this credit already pays back, then everything still owed.
         openShares = expense.settledShares + ExpenseService.openShares(matching: expense, context: context)
         selectedShares = Set(expense.settledShares.map(\.uid))
@@ -193,6 +197,9 @@ private struct CategorizeForm: View {
             expense.trip = trip
             SplitSync.apply(shares, to: expense, context: context)
             if remember { ExpenseService.remember(expense, context: context) }
+        case .transfer:
+            expense.categoryName = TxKind.transfer.rawValue
+            expense.trip = nil
         case .income:
             expense.trip = nil
             for share in Array(expense.splits) { context.delete(share) }

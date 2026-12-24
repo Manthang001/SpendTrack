@@ -117,7 +117,13 @@ struct ExpenseRow: View {
     var body: some View {
         let cat = categories.named(expense.categoryName)
         HStack(spacing: 12) {
-            if expense.isSettlement {
+            if expense.isTransfer {
+                Image(systemName: "arrow.left.arrow.right")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 36, height: 36)
+                    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            } else if expense.isSettlement {
                 Image(systemName: "arrow.uturn.left")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(.primary)
@@ -142,7 +148,11 @@ struct ExpenseRow: View {
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 2) {
-                if expense.isIncome {
+                if expense.isTransfer {
+                    Text(expense.amount.inr)
+                        .font(.body.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(.secondary)
+                } else if expense.isIncome {
                     Text("+\(expense.amount.inr)")
                         .font(.body.monospacedDigit().weight(.semibold))
                         .foregroundStyle(Theme.moneyIn)

@@ -27,7 +27,14 @@ enum PaymentMethod: String, Codable, CaseIterable, Identifiable {
 enum TxKind: String, Codable, CaseIterable, Identifiable {
     case expense = "Spent"
     case income = "Received"
+    /// Moving your own money between cash and bank/UPI (ATM withdrawal, depositing cash,
+    /// a friend giving you cash for a UPI transfer). Not spending, not income.
+    /// The payment method is where the money went TO: .cash = UPI → Cash, .upi = Cash → UPI.
+    case transfer = "Cash ↔ UPI"
     var id: String { rawValue }
+
+    /// The two types you can pick for an SMS / payment (swaps are added from the + button).
+    static let paymentKinds: [TxKind] = [.expense, .income]
 }
 
 // MARK: - Expense (one transaction: a payment, or money received)
@@ -93,6 +100,10 @@ final class Expense {
     }
 
     var isIncome: Bool { kind == .income }
+    var isTransfer: Bool { kind == .transfer }
+
+    /// Which "pocket" the money sits in: cash, or bank (UPI, card, other).
+    var isCashSide: Bool { method == .cash }
 
     /// What friends owe you for this payment (settled or not).
     var othersShare: Double { splits.reduce(0) { $0 + $1.amount } }
@@ -118,6 +129,7 @@ final class Expense {
 
     var displayPayee: String {
         if !payee.isEmpty { return payee }
+        if kind == .transfer { return method == .cash ? "UPI → Cash" : "Cash → UPI" }
         if let vpa = payeeVPA, !vpa.isEmpty { return vpa }
         return method == .cash ? "Cash" : "Unknown"
     }
@@ -133,22 +145,50 @@ final class Trip {
     var endDate: Date?
     var isActive: Bool = false
     var budget: Double?
+    /// "Trip" (several days) or "Outing" (one day out, ends at midnight). Old records are trips.
+    var kindRaw: String = "Trip"
+    /// Friends with you — suggested first when you split a payment made during it.
+    var companions: [String] = []
     @Relationship(deleteRule: .nullify, inverse: \Expense.trip)
     var expenses: [Expense] = []
 
-    init(name: String, startDate: Date = .now, endDate: Date? = nil, isActive: Bool = false, budget: Double? = nil) {
+    init(name: String, startDate: Date = .now, endDate: Date? = nil, isActive: Bool = false, budget: Double? = nil,
+         isOuting: Bool = false, companions: [String] = []) {
         self.uid = UUID()
         self.name = name
         self.startDate = startDate
         self.endDate = endDate
         self.isActive = isActive
         self.budget = budget
+        self.kindRaw = isOuting ? "Outing" : "Trip"
+        self.companions = companions
     }
+
+    var isOuting: Bool {
+        get { kindRaw == "Outing" }
+        set { kindRaw = newValue ? "Outing" : "Trip" }
+    }
+
+    var icon: String { isOuting ? "figure.walk" : "airplane" }
+    var kindName: String { isOuting ? "Outing" : "Trip" }
+
+    /// Payments made (not money received or swaps), oldest first.
+    var payments: [Expense] { expenses.filter { $0.kind == .expense }.sorted { $0.date < $1.date } }
 
     /// Your spending on the trip (your share of split payments, no income).
     var total: Double { expenses.reduce(0) { $0 + $1.spend } }
 
     var dateRangeText: String {
+        if isOuting {
+            // "Thu 24 Dec · 6:10 pm – 11:40 pm" (first to last payment), or "since 6:10 pm" while it's on
+            let day = startDate.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+            let t = Date.FormatStyle().hour().minute()
+            if isActive { return "\(day) · since \(startDate.formatted(t))" }
+            if let first = payments.first?.date, let last = payments.last?.date, first != last {
+                return "\(day) · \(first.formatted(t)) – \(last.formatted(t))"
+            }
+            return day
+        }
         let f = Date.FormatStyle().day().month(.abbreviated)
         let start = startDate.formatted(f)
         if let end = endDate { return "\(start) – \(end.formatted(f))" }

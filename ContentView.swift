@@ -38,7 +38,7 @@ struct ContentView: View {
                 }
             }) {
                 AddChooserSheet()
-                    .presentationDetents([.height(330)])
+                    .presentationDetents([.height(390)])
                     .presentationDragIndicator(.visible)
                     .presentationCornerRadius(28)
             }
@@ -49,7 +49,11 @@ struct ContentView: View {
             .task(id: "\(monthTotals.received)|\(monthTotals.spent)") {
                 WidgetSync.publish(received: monthTotals.received, spent: monthTotals.spent)
             }
+            .task { ExpenseService.closeFinishedOutings(context: DataStore.container.mainContext) }
             .onChange(of: scenePhase) {
+                if scenePhase == .active {
+                    ExpenseService.closeFinishedOutings(context: DataStore.container.mainContext)
+                }
                 if scenePhase == .background {
                     WidgetSync.publish(received: monthTotals.received, spent: monthTotals.spent)
                 }
@@ -71,7 +75,7 @@ struct ContentView: View {
                 Tab("Home", systemImage: "house", value: AppTab.home) { HomeView() }
                     .badge(pending.count)
                 Tab("History", systemImage: "list.bullet.rectangle", value: AppTab.history) { HistoryView() }
-                Tab("Trips", systemImage: "airplane", value: AppTab.trips) { TripsView() }
+                Tab("Outings", systemImage: "figure.walk", value: AppTab.trips) { TripsView() }
                 Tab("Insights", systemImage: "chart.bar", value: AppTab.insights) { InsightsView() }
                 Tab("Add", systemImage: "plus", value: AppTab.add, role: .search) { Color.clear }
             }
@@ -85,7 +89,7 @@ struct ContentView: View {
                     .tabItem { Label("History", systemImage: "list.bullet.rectangle") }
                     .tag(AppTab.history)
                 TripsView()
-                    .tabItem { Label("Trips", systemImage: "airplane") }
+                    .tabItem { Label("Outings", systemImage: "figure.walk") }
                     .tag(AppTab.trips)
                 InsightsView()
                     .tabItem { Label("Insights", systemImage: "chart.bar") }
@@ -117,6 +121,7 @@ struct AddChooserSheet: View {
         Option(title: "Cash payment", subtitle: "Paid in cash", icon: "banknote", method: .cash, kind: .expense),
         Option(title: "Card payment", subtitle: "Debit or credit card", icon: "creditcard", method: .card, kind: .expense),
         Option(title: "Money received", subtitle: "Income or a friend paying you", icon: "arrow.down.circle", method: .upi, kind: .income),
+        Option(title: "Cash ↔ UPI", subtitle: "ATM withdrawal, or swapping cash for UPI", icon: "arrow.left.arrow.right", method: .cash, kind: .transfer),
     ]
 
     var body: some View {

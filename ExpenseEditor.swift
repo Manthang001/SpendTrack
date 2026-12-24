@@ -31,7 +31,11 @@ struct ExpenseEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Type", selection: Binding(get: { kind }, set: { kind = $0; category = nil })) {
+                    Picker("Type", selection: Binding(get: { kind }, set: {
+                        kind = $0
+                        category = nil
+                        if $0 == .transfer && method != .cash { method = .upi }
+                    })) {
                         ForEach(TxKind.allCases) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
@@ -44,20 +48,38 @@ struct ExpenseEditor: View {
                             .font(.system(size: 34, weight: .bold, design: .rounded))
                             .focused($amountFocused)
                     }
-                    Picker(kind == .income ? "Received via" : "Paid with", selection: $method) {
-                        ForEach(PaymentMethod.allCases) { m in
-                            Label(m.rawValue, systemImage: m.icon).tag(m)
+                    if kind == .transfer {
+                        // method = where the money went
+                        Picker("Direction", selection: $method) {
+                            Text("UPI → Cash").tag(PaymentMethod.cash)
+                            Text("Cash → UPI").tag(PaymentMethod.upi)
                         }
+                        .pickerStyle(.segmented)
+                    } else {
+                        Picker(kind == .income ? "Received via" : "Paid with", selection: $method) {
+                            ForEach(PaymentMethod.allCases) { m in
+                                Label(m.rawValue, systemImage: m.icon).tag(m)
+                            }
+                        }
+                        .pickerStyle(.segmented)
                     }
-                    .pickerStyle(.segmented)
+                } footer: {
+                    if kind == .transfer {
+                        Text(method == .cash
+                             ? "Money moved from your bank/UPI into cash, e.g. an ATM withdrawal, or a friend gave you cash and you sent them UPI."
+                             : "Cash moved into your bank/UPI, e.g. a deposit, or you gave a friend cash and they sent you UPI.")
+                    }
                 }
 
-                Section(kind == .income ? "Received from" : "Paid to") {
-                    TextField(kind == .income ? "Person / source" : "Shop / person", text: $payee)
+                Section(kind == .income ? "Received from" : kind == .transfer ? "Where (optional)" : "Paid to") {
+                    TextField(kind == .income ? "Person / source" : kind == .transfer ? "ATM, friend's name…" : "Shop / person",
+                              text: $payee)
                         .textInputAutocapitalization(.words)
                 }
 
-                if expense?.isSettlement == true {
+                if kind == .transfer {
+                    EmptyView()
+                } else if expense?.isSettlement == true {
                     Section {
                         Label("This is a friend paying back a split. Open it from Home or the notification to change which split it settles.",
                               systemImage: "arrow.uturn.left")
@@ -94,15 +116,17 @@ struct ExpenseEditor: View {
                     }
                 }
             }
-            .navigationTitle(expense == nil ? (kind == .income ? "Money Received" : "New \(method.rawValue) Payment")
-                                            : (kind == .income ? "Edit Money Received" : "Edit Payment"))
+            .navigationTitle(kind == .transfer ? "Cash ↔ UPI"
+                             : expense == nil ? (kind == .income ? "Money Received" : "New \(method.rawValue) Payment")
+                             : (kind == .income ? "Edit Money Received" : "Edit Payment"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
                         .bold()
-                        .disabled((amount ?? 0) <= 0 || (category == nil && expense?.isSettlement != true))
+                        .disabled((amount ?? 0) <= 0
+                                  || (category == nil && expense?.isSettlement != true && kind != .transfer))
                 }
             }
             .onAppear(perform: load)
@@ -126,11 +150,16 @@ struct ExpenseEditor: View {
         } else {
             kind = defaultKind
             method = defaultMethod
-            trip = defaultKind == .income ? nil : (defaultTrip ?? ExpenseService.trip(for: date, context: context))
+            trip = defaultKind == .expense ? (defaultTrip ?? ExpenseService.trip(for: date, context: context)) : nil
             if defaultTrip != nil { tripTouched = true }
             amountFocused = true
         }
-        knownPeople = ExpenseService.knownPeople(context: context)
+        // Friends on the current outing/trip first, then everyone you've split with before.
+        var people = trip?.companions ?? []
+        for p in ExpenseService.knownPeople(context: context) where !people.contains(where: { $0.lowercased() == p.lowercased() }) {
+            people.append(p)
+        }
+        knownPeople = people
     }
 
     /// If you back-date a cash payment, put it in whichever trip covered that day.
@@ -148,7 +177,7 @@ struct ExpenseEditor: View {
         }()
         e.amount = amount
         e.payee = payee.trimmingCharacters(in: .whitespaces)
-        if !e.isSettlement { e.categoryName = category }
+        if !e.isSettlement { e.categoryName = (kind == .transfer) ? TxKind.transfer.rawValue : category }
         e.method = method
         e.date = date
         e.note = note
@@ -157,6 +186,7 @@ struct ExpenseEditor: View {
             e.trip = trip
             SplitSync.apply(shares, to: e, context: context)
         } else {
+            // money received and cash↔UPI swaps never belong to a trip and can't be split
             e.trip = nil
             for share in Array(e.splits) { context.delete(share) }
         }

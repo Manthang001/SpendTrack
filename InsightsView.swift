@@ -16,7 +16,7 @@ struct CategoryTotal: Identifiable {
     /// Spending by category (your share only).
     /// broad = true groups sub-categories under Food, Shopping…; false keeps Restaurants, Groceries… separate.
     static func make(from expenses: [Expense], categories: [SpendCategory], broad: Bool = true) -> [CategoryTotal] {
-        Dictionary(grouping: expenses.filter { !$0.isIncome }) { e in
+        Dictionary(grouping: expenses.filter { $0.kind == .expense }) { e in
             broad ? categories.broadName(for: e.categoryName) : (e.categoryName ?? "Uncategorised")
         }
             .map { CategoryTotal(name: $0.key, amount: $0.value.reduce(0) { $0 + $1.spend }) }
@@ -27,7 +27,7 @@ struct CategoryTotal: Identifiable {
     /// Spending by payee (your share only): the top 8, then everyone else as "Others".
     /// Each payee gets the icon of the category you use most for them.
     static func makePayees(from expenses: [Expense], categories: [SpendCategory]) -> [CategoryTotal] {
-        let byPayee = Dictionary(grouping: expenses.filter { !$0.isIncome }) { $0.displayPayee }
+        let byPayee = Dictionary(grouping: expenses.filter { $0.kind == .expense }) { $0.displayPayee }
         let all = byPayee.map { name, items -> CategoryTotal in
             let usual = Dictionary(grouping: items) { $0.categoryName ?? "" }
                 .max { $0.value.count < $1.value.count }?.key
@@ -161,6 +161,7 @@ struct CategoryTotalRow: View {
 struct InsightsView: View {
     @Query(sort: \Expense.date) private var expenses: [Expense]
     @Query(sort: \SpendCategory.sortOrder) private var categories: [SpendCategory]
+    @Query(filter: #Predicate<SplitShare> { $0.isSettled }) private var settledShares: [SplitShare]
 
     @State private var period: Period = .month
     @State private var offset = 0
@@ -172,7 +173,6 @@ struct InsightsView: View {
     @State private var grouping: Grouping = .broad
 
     private struct Bucket: Identifiable { let date: Date; let amount: Double; var id: Date { date } }
-    private struct MethodTotal: Identifiable { let method: PaymentMethod; let amount: Double; var id: String { method.rawValue } }
 
     private var filtered: [Expense] {
         expenses.filter { e in
@@ -182,7 +182,7 @@ struct InsightsView: View {
         }
     }
 
-    private var spending: [Expense] { filtered.filter { !$0.isIncome } }
+    private var spending: [Expense] { filtered.filter { $0.kind == .expense } }
     private var total: Double { filtered.reduce(0) { $0 + $1.spend } }
     private var received: Double { filtered.reduce(0) { $0 + $1.income } }
 
@@ -349,12 +349,6 @@ struct InsightsView: View {
         .card()
     }
 
-    private var methodSplit: [MethodTotal] {
-        PaymentMethod.allCases
-            .map { m in MethodTotal(method: m, amount: spending.filter { $0.method == m }.reduce(0) { $0 + $1.spend }) }
-            .filter { $0.amount > 0 }
-            .sorted { $0.amount > $1.amount }
-    }
 
     var body: some View {
         NavigationStack {
@@ -364,13 +358,13 @@ struct InsightsView: View {
                     totalCard
                     if received > 0 { moneyInOutCard }
                     if !monthlySavings.isEmpty { savingsCard }
+                    if !filtered.isEmpty { pocketsCard }
                     if spending.isEmpty {
                         ContentUnavailableView("Nothing spent in this period", systemImage: "chart.pie")
                             .foregroundStyle(Theme.secondaryText)
                             .padding(.top, 20)
                     } else {
                         categoryCard
-                        methodCard
                     }
                 }
                 .padding(.horizontal, 16)
@@ -511,20 +505,49 @@ struct InsightsView: View {
         .card()
     }
 
-    private var methodCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            CardTitle(text: "UPI vs cash")
-            ForEach(methodSplit) { m in
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Label(m.method.rawValue, systemImage: m.method.icon)
-                        Spacer()
-                        Text(m.amount.inr).monospacedDigit()
-                    }
-                    ShareBar(fraction: total > 0 ? m.amount / total : 0)
-                }
+    /// Cash vs UPI/bank for the selected period: what came in, what went out, and the change.
+    private var pocketsCard: some View {
+        let iv = period.interval(offset: offset)
+        let repayments = settledShares.filter { share in
+            guard let date = share.settledAt else { return false }
+            return iv?.holds(date) ?? true
+        }
+        let flow = MoneyFlow.compute(filtered, manualRepayments: repayments)
+        return VStack(alignment: .leading, spacing: 14) {
+            CardTitle(text: "Cash vs UPI")
+            HStack(alignment: .top, spacing: 0) {
+                pocketColumn("Cash", icon: "banknote", moneyIn: flow.cashIn, moneyOut: flow.cashOut, net: flow.cashNet)
+                Divider().padding(.horizontal, 14)
+                pocketColumn("UPI & bank", icon: "building.columns", moneyIn: flow.bankIn, moneyOut: flow.bankOut, net: flow.bankNet)
             }
+            Text(pocketHint(flow))
+                .font(.caption).foregroundStyle(Theme.secondaryText)
         }
         .card()
+    }
+
+    private func pocketColumn(_ title: String, icon: String, moneyIn: Double, moneyOut: Double, net: Double) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(title, systemImage: icon).font(.subheadline.weight(.semibold))
+            Text(signed(net))
+                .font(.title3.bold()).monospacedDigit()
+                .foregroundStyle(net >= 0 ? Theme.moneyIn : Theme.warning)
+            HStack { Text("In").foregroundStyle(.secondary); Spacer(); Text(moneyIn.inr).monospacedDigit() }
+                .font(.caption)
+            HStack { Text("Out").foregroundStyle(.secondary); Spacer(); Text(moneyOut.inr).monospacedDigit() }
+                .font(.caption)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// One plain-English line about where the money is building up or running down.
+    private func pocketHint(_ f: MoneyFlow) -> String {
+        if f.cashNet < 0 && f.bankNet > 0 {
+            return "You're spending more cash than you get, while UPI is building up. An ATM withdrawal or a cash-for-UPI swap with a friend would balance it."
+        }
+        if f.cashNet > 0 && f.bankNet < 0 {
+            return "Cash is piling up while UPI runs down. Depositing cash, or giving a friend cash for UPI, would balance it."
+        }
+        return "Counts full bills you paid and all money that came back (repayments too), so it shows where your money actually went. Log ATM withdrawals as Cash ↔ UPI from the + button."
     }
 }
